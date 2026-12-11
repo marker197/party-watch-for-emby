@@ -797,119 +797,268 @@ async def get_mdblist_media_info(
 # ═══════════════════════════════════════════════════════════════════════════
 
 
+def _to_collected_at(value: str | None) -> str | None:
+    """Emby DateCreated ('2024-03-05T12:34:56.1234567Z') -> '2024-03-05T12:34:56Z'."""
+    import re as _re
+    if not value:
+        return None
+    m = _re.match(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})", str(value))
+    return f"{m.group(1)}Z" if m else None
+
+
+def _to_int(v) -> int | None:
+    try:
+        return int(v) if v not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+async def _emby_date_created_map() -> dict[str, str]:
+    """emby_id -> collected_at (ISO UTC) for every Movie and Series."""
+    emby = EmbyClient()
+    out: dict[str, str] = {}
+    try:
+        uid = await _first_emby_user_id()
+        for item_type in ("Movie", "Series"):
+            start = 0
+            while True:
+                resp = await emby.get_items(
+                    user_id=uid, item_type=item_type,
+                    fields="ProviderIds,DateCreated", limit=500, start_index=start,
+                )
+                items = resp.get("Items", [])
+                for it in items:
+                    d = _to_collected_at(it.get("DateCreated"))
+                    if it.get("Id") and d:
+                        out[it["Id"]] = d
+                start += 500
+                if not items or start >= resp.get("TotalRecordCount", 0):
+                    break
+    finally:
+        await emby.close()
+    return out
+
+
 @router.post("/api/mdblist/collection/sync")
 async def sync_mdblist_collection(
+    repair_dates: bool = Query(
+        False,
+        description="Re-send EVERY library item with its real Emby date-added "
+                    "(fixes dates previously overwritten with the sync date). "
+                    "Skips the comparison.",
+    ),
+    remove_missing: bool = Query(
+        False,
+        description="Also remove MDBList collection items no longer in the Emby "
+                    "library. Off by default: removal deletes media copies from "
+                    "every source, including MDBList's own Emby plugin.",
+    ),
+    force: bool = Query(
+        False,
+        description="Skip the safety stop that aborts when MDBList's collection "
+                    "reads back empty although it has been synced before.",
+    ),
     db: AsyncSession = Depends(get_db),
     _user: User = Depends(get_current_user),
 ):
-    """Push current Emby library contents to MDBList's collection.
+    """Push the Emby library to MDBList's collection — new items only.
 
-    Fetches the full library from LibraryCache, compares against MDBList's
-    current collection, and adds/removes differences.  This tells MDBList
-    which items you own, improving its recommendations.
+    1. Reads MDBList's existing collection (cursor-paged, per media type).
+    2. Compares with the Emby library by TMDB / IMDB / TVDB id, per type.
+    3. Sends only the items MDBList does not have, each with its Emby
+       date-added as collected_at (MDBList otherwise stamps "now").
 
-    Results cached; safe to call repeatedly — only diffs are sent.
+    MDBList's POST is add-or-update, so re-sending an item overwrites its
+    collected_at; sending the true date keeps repeat syncs harmless.
     """
-    import json as _j
-    from app.utils.library_cache import LibraryCache
-    from app.utils.redis_cache import get_redis
+    from app.utils.mdblist_client import MDBListClient
 
-    key = await _get_mdblist_key(db)
-    if not key:
+    api_key = await _get_mdblist_key(db)
+    if not api_key:
         raise HTTPException(400, "MDBList API key not configured")
 
-    from app.utils.mdblist_client import MDBListClient
-    client = MDBListClient(api_key=key)
+    # ── 1. Library + Emby dates ────────────────────────────────────────
+    library = await LibraryCache.get_all_items()
+    if not library:
+        raise HTTPException(400, "Library cache is empty — rebuild cache first")
 
     try:
-        # 1. Get current library from cache
-        library = await LibraryCache.get_all_items()
-        if not library:
-            raise HTTPException(400, "Library cache is empty — rebuild cache first")
+        dates = await _emby_date_created_map()
+    except Exception as exc:
+        log.error("mdblist.collection_sync.emby_dates_failed", error=str(exc))
+        raise HTTPException(
+            502, "Could not read date-added from Emby; aborting so items are not "
+                 "stamped with today's date.")
+    if not dates:
+        raise HTTPException(
+            502, "Emby returned no date-added values; aborting so items are not "
+                 "stamped with today's date.")
 
-        # Build sets of provider IDs from library
-        lib_movies: list[dict] = []
-        lib_shows: list[dict] = []
-        # Use a composite dedup key: prefer IMDB, fall back to TMDB
-        lib_keys: set[str] = set()
+    # kind -> identity -> entry   (movie / show kept apart: TMDB ids overlap)
+    lib: dict[str, dict[str, dict]] = {"movie": {}, "show": {}}
+    dates_missing = 0
+    for item in library:
+        imdb = item.get("imdb_id")
+        tmdb = _to_int(item.get("tmdb_id"))
+        tvdb = _to_int(item.get("tvdb_id"))
+        if not (imdb or tmdb or tvdb):
+            continue
+        kind = "movie" if item.get("item_type") == "movie" else "show"
+        ids: dict = {}
+        if imdb:
+            ids["imdb"] = imdb
+        if tmdb:
+            ids["tmdb"] = tmdb
+        if tvdb:
+            ids["tvdb"] = tvdb
+        identity = f"tmdb:{tmdb}" if tmdb else f"imdb:{imdb}" if imdb else f"tvdb:{tvdb}"
+        collected_at = dates.get(item.get("emby_id"))
+        prev = lib[kind].get(identity)
+        if prev:
+            # Same title twice in Emby (e.g. HD + 4K copies): keep earliest date.
+            if collected_at and (not prev["collected_at"] or collected_at < prev["collected_at"]):
+                prev["collected_at"] = collected_at
+            continue
+        lib[kind][identity] = {"ids": ids, "collected_at": collected_at}
 
-        for item in library:
-            imdb = item.get("imdb_id")
-            tmdb = item.get("tmdb_id")
-            tvdb = item.get("tvdb_id")
-            if not imdb and not tmdb and not tvdb:
-                continue
+    for kind in lib:
+        for e in lib[kind].values():
+            if not e["collected_at"]:
+                dates_missing += 1
 
-            ids: dict = {}
-            if imdb:
-                ids["imdb"] = imdb
-            if tmdb:
-                ids["tmdb"] = int(tmdb)
-            if tvdb:
-                ids["tvdb"] = int(tvdb)
+    def _payload(e: dict) -> dict:
+        out: dict = {"ids": e["ids"]}
+        if e["collected_at"]:
+            out["collected_at"] = e["collected_at"]
+        return out
 
-            # Dedup key: IMDB preferred, then TMDB
-            key = f"imdb:{imdb}" if imdb else f"tmdb:{tmdb}" if tmdb else f"tvdb:{tvdb}"
-            lib_keys.add(key)
+    stats: dict = {
+        "library_movies": len(lib["movie"]),
+        "library_shows": len(lib["show"]),
+        "dates_missing": dates_missing,
+        "mode": "repair_dates" if repair_dates else "new_only",
+    }
 
-            entry = {"ids": ids, "_key": key}
-            if item.get("item_type") == "movie":
-                lib_movies.append(entry)
-            else:
-                lib_shows.append(entry)
+    client = MDBListClient(api_key=api_key)
+    try:
+        add_movies: list[dict] = []
+        add_shows: list[dict] = []
+        rm_movies: list[dict] = []
+        rm_shows: list[dict] = []
 
-        # 2. Get current MDBList collection
-        mdb_collection = await client.get_collection()
-        mdb_movies = mdb_collection.get("movies", []) if isinstance(mdb_collection, dict) else []
-        mdb_shows = mdb_collection.get("shows", []) if isinstance(mdb_collection, dict) else []
+        if repair_dates:
+            # ── Repair: no comparison, re-send everything with real dates ──
+            add_movies = [_payload(e) for e in lib["movie"].values()]
+            add_shows = [_payload(e) for e in lib["show"].values()]
+            stats["mdblist_existing"] = None
+        else:
+            # ── 2. Read MDBList's collection ───────────────────────────
+            mdb: dict[str, list[dict]] = {"movie": [], "show": []}
+            reads: dict[str, dict] = {}
+            try:
+                for kind in ("movie", "show"):
+                    if not lib[kind]:
+                        continue
+                    res = await client.get_collection_all(kind, extended="ids_only")
+                    needs_full = (
+                        res["raw_count"] == 0
+                        or any(not e["ids"].get("tmdb") for e in lib[kind].values())
+                    )
+                    if needs_full:
+                        # ids_only carries TMDB only; read full entries so IMDB /
+                        # TVDB can match too (and as fallback if ids_only was empty).
+                        full = await client.get_collection_all(kind, extended=None)
+                        if full["entries"] or not res["entries"]:
+                            res = full
+                    reads[kind] = res
+                    mdb[kind] = res["entries"]
+            except Exception as exc:
+                log.error("mdblist.collection_sync.read_failed", error=str(exc))
+                raise HTTPException(502, f"Could not read MDBList collection: {exc}")
 
-        mdb_keys: set[str] = set()
-        for entry in mdb_movies + mdb_shows:
-            item = entry.get("movie") or entry.get("show") or entry
-            eids = item.get("ids") or {}
-            if eids.get("imdb"):
-                mdb_keys.add(f"imdb:{eids['imdb']}")
-            elif eids.get("tmdb"):
-                mdb_keys.add(f"tmdb:{eids['tmdb']}")
-            elif eids.get("tvdb"):
-                mdb_keys.add(f"tvdb:{eids['tvdb']}")
+            mdb_total = sum(len(v) for v in mdb.values())
+            unrecognised = [k for k, r in reads.items() if not r["recognised"]]
+            truncated = [k for k, r in reads.items() if r["truncated"]]
+            stats["mdblist_existing"] = mdb_total
+            stats["mdblist_pages"] = {k: r["pages"] for k, r in reads.items()}
+            if truncated:
+                stats["read_truncated"] = truncated
+                log.warning("mdblist.collection_sync.read_truncated", kinds=truncated)
 
-        # 3. Calculate diffs
-        to_add_keys = lib_keys - mdb_keys
-        to_remove_keys = mdb_keys - lib_keys
+            # ── Safety stops ───────────────────────────────────────────
+            if unrecognised and not force:
+                raise HTTPException(
+                    409, "MDBList returned a collection response in a format this "
+                         f"sync does not recognise ({', '.join(unrecognised)}); "
+                         "nothing was sent. Check the logs for "
+                         "'mdblist.collection_read_shape'.")
+            if mdb_total == 0 and not force:
+                try:
+                    r = await get_redis()
+                    previously_synced = bool(await r.get("mdblist_collection_last_sync"))
+                except Exception:
+                    previously_synced = False
+                if previously_synced:
+                    raise HTTPException(
+                        409, "MDBList's collection read back empty although it has "
+                             "been synced before; nothing was sent. If it really "
+                             "is empty, call with force=true.")
 
-        add_movies = [{"ids": m["ids"]} for m in lib_movies if m["_key"] in to_add_keys]
-        add_shows = [{"ids": s["ids"]} for s in lib_shows if s["_key"] in to_add_keys]
+            # ── 3. Compare (any matching id, per media type) ───────────
+            for kind, target in (("movie", add_movies), ("show", add_shows)):
+                have_tmdb = {e["tmdb"] for e in mdb[kind] if e["tmdb"]}
+                have_imdb = {e["imdb"] for e in mdb[kind] if e["imdb"]}
+                have_tvdb = {e["tvdb"] for e in mdb[kind] if e["tvdb"]}
+                for e in lib[kind].values():
+                    i = e["ids"]
+                    if (
+                        (i.get("tmdb") and i["tmdb"] in have_tmdb)
+                        or (i.get("imdb") and i["imdb"] in have_imdb)
+                        or (i.get("tvdb") and i["tvdb"] in have_tvdb)
+                    ):
+                        continue
+                    target.append(_payload(e))
 
-        # Build removal items from the keys
-        rm_items = []
-        for k in to_remove_keys:
-            prov, val = k.split(":", 1)
-            rm_items.append({"ids": {prov: int(val) if prov != "imdb" else val}})
+            # ── Optional removals ──────────────────────────────────────
+            if remove_missing and not truncated and mdb_total > 0:
+                for kind, target in (("movie", rm_movies), ("show", rm_shows)):
+                    lib_tmdb = {e["ids"].get("tmdb") for e in lib[kind].values() if e["ids"].get("tmdb")}
+                    lib_imdb = {e["ids"].get("imdb") for e in lib[kind].values() if e["ids"].get("imdb")}
+                    lib_tvdb = {e["ids"].get("tvdb") for e in lib[kind].values() if e["ids"].get("tvdb")}
+                    for e in mdb[kind]:
+                        if (
+                            (e["tmdb"] and e["tmdb"] in lib_tmdb)
+                            or (e["imdb"] and e["imdb"] in lib_imdb)
+                            or (e["tvdb"] and e["tvdb"] in lib_tvdb)
+                        ):
+                            continue
+                        ids = {k: v for k, v in (("tmdb", e["tmdb"]), ("imdb", e["imdb"]), ("tvdb", e["tvdb"])) if v}
+                        target.append({"ids": ids})
 
-        stats = {
-            "library_movies": len(lib_movies),
-            "library_shows": len(lib_shows),
-            "mdblist_existing": len(mdb_keys),
-            "to_add": len(to_add_keys),
-            "to_remove": len(to_remove_keys),
-        }
+        stats["added_movies"] = len(add_movies)
+        stats["added_shows"] = len(add_shows)
+        stats["to_add"] = len(add_movies) + len(add_shows)
+        stats["to_remove"] = len(rm_movies) + len(rm_shows)
 
-        # 4. Push diffs
+        # ── 4. Push ────────────────────────────────────────────────────
         if add_movies or add_shows:
-            await client.add_to_collection(
-                movies=add_movies or None,
-                shows=add_shows or None,
+            res = await client.add_to_collection(
+                movies=add_movies or None, shows=add_shows or None,
             )
-        if rm_items:
-            await client.remove_from_collection(movies=rm_items or None)
+            stats["post_requests"] = res["requests"]
+            if res["errors"]:
+                stats["post_errors"] = res["errors"][:10]
+                log.warning("mdblist.collection_sync.post_errors",
+                            count=len(res["errors"]), sample=res["errors"][:5])
+        if rm_movies or rm_shows:
+            await client.remove_from_collection(
+                movies=rm_movies or None, shows=rm_shows or None,
+            )
 
         log.info("mdblist.collection_sync", **stats)
 
-        # Record last sync time
         try:
             r = await get_redis()
-            from datetime import datetime, timezone
             await r.set("mdblist_collection_last_sync",
                         datetime.now(timezone.utc).isoformat())
         except Exception:

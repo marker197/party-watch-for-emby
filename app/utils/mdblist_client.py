@@ -614,30 +614,182 @@ class MDBListClient:
     # ═══════════════════════════════════════════════════════════════════════
 
     async def get_collection(self, since: str | None = None) -> dict:
+        """Raw single-call read (legacy). Prefer get_collection_all()."""
         params = {}
         if since:
             params["since"] = since
         return await self._get("/sync/collection", params)
 
+    async def get_collection_page(
+        self,
+        mediatype: str | None = None,
+        cursor: str | None = None,
+        limit: int = 1000,
+        extended: str | None = None,
+    ) -> Any:
+        """One page of GET /sync/collection.
+
+        mediatype: movie | show | season | episode
+        extended:  "ids_only" for the lightweight snapshot
+        """
+        params: dict[str, Any] = {"limit": limit}
+        if mediatype:
+            params["mediatype"] = mediatype
+        if cursor:
+            params["cursor"] = cursor
+        if extended:
+            params["extended"] = extended
+        return await self._get("/sync/collection", params)
+
+    @staticmethod
+    def _collection_entries(data: Any, kind: str) -> tuple[list, bool]:
+        """Pull the entry list out of a collection response.
+
+        Returns (entries, recognised).  recognised=False means the response
+        had a shape we do not understand (so "empty" cannot be trusted).
+        """
+        if isinstance(data, list):
+            return data, True
+        if isinstance(data, dict):
+            keys = ("movies",) if kind == "movie" else ("shows",)
+            for k in keys + ("items", "collection"):
+                v = data.get(k)
+                if isinstance(v, list):
+                    return v, True
+            if any(k in data for k in ("movies", "shows", "items", "collection", "pagination")):
+                return [], True
+        return [], False
+
+    @staticmethod
+    def _normalise_collection_entry(entry: Any, kind: str) -> dict | None:
+        """Flatten a collection entry (full or ids_only) to
+        {tmdb, imdb, tvdb, collected_at}.  Season/episode entries are skipped."""
+        if not isinstance(entry, dict):
+            return None
+        if "season" in entry or "episode" in entry:
+            return None
+        obj = entry.get(kind) if isinstance(entry.get(kind), dict) else entry
+        ids = obj.get("ids") if isinstance(obj.get("ids"), dict) else {}
+
+        def _int(v: Any) -> int | None:
+            try:
+                return int(v) if v not in (None, "") else None
+            except (TypeError, ValueError):
+                return None
+
+        tmdb = _int(ids.get("tmdb") or obj.get("tmdb") or entry.get("tmdb"))
+        tvdb = _int(ids.get("tvdb") or obj.get("tvdb"))
+        imdb = ids.get("imdb") or obj.get("imdb")
+        if not (tmdb or tvdb or imdb):
+            return None
+        return {
+            "tmdb": tmdb,
+            "tvdb": tvdb,
+            "imdb": str(imdb) if imdb else None,
+            "collected_at": entry.get("collected_at"),
+        }
+
+    async def get_collection_all(
+        self,
+        mediatype: str,
+        extended: str | None = "ids_only",
+        limit: int = 1000,
+        max_pages: int = 100,
+    ) -> dict:
+        """Read the whole collection for one media type, following cursors.
+
+        Returns {entries, recognised, pages, truncated, raw_count, diag}.
+        diag holds the response shape of the first page for logging.
+        """
+        kind = "movie" if mediatype == "movie" else "show"
+        entries: list[dict] = []
+        raw_count = 0
+        recognised = False
+        truncated = False
+        cursor: str | None = None
+        seen_cursors: set[str] = set()
+        pages = 0
+        diag: dict = {}
+
+        while pages < max_pages:
+            data = await self.get_collection_page(
+                mediatype=mediatype, cursor=cursor, limit=limit, extended=extended,
+            )
+            pages += 1
+            raw, ok = self._collection_entries(data, kind)
+            recognised = recognised or ok
+            raw_count += len(raw)
+
+            if pages == 1:
+                diag = {
+                    "mediatype": mediatype,
+                    "extended": extended,
+                    "response_type": type(data).__name__,
+                    "top_keys": sorted(data.keys()) if isinstance(data, dict) else None,
+                    "pagination": data.get("pagination") if isinstance(data, dict) else None,
+                    "first_page_items": len(raw),
+                    "sample": raw[0] if raw else None,
+                }
+                log.info("mdblist.collection_read_shape", **diag)
+
+            for e in raw:
+                n = self._normalise_collection_entry(e, kind)
+                if n:
+                    entries.append(n)
+
+            nxt = None
+            if isinstance(data, dict):
+                pg = data.get("pagination")
+                if isinstance(pg, dict):
+                    nxt = pg.get("next_cursor")
+                nxt = nxt or data.get("next_cursor")
+            if not nxt or nxt in seen_cursors:
+                break
+            seen_cursors.add(nxt)
+            cursor = nxt
+        else:
+            truncated = True
+
+        return {
+            "entries": entries,
+            "recognised": recognised,
+            "pages": pages,
+            "truncated": truncated,
+            "raw_count": raw_count,
+            "diag": diag,
+        }
+
     async def add_to_collection(
         self, movies: list[dict] | None = None, shows: list[dict] | None = None,
+        chunk_size: int = 200,
     ) -> dict:
-        body: dict = {}
-        if movies:
-            body["movies"] = movies
-        if shows:
-            body["shows"] = shows
-        return await self._post("/sync/collection", body)
+        """Add/update collection items in chunks (MDBList rejects >200 shows).
+
+        Each item: {"ids": {...}, "collected_at": "...Z"}.  Returns
+        {"requests": n, "errors": [...]} (errors capped at 100).
+        """
+        summary: dict = {"requests": 0, "errors": []}
+        for key, items in (("movies", movies or []), ("shows", shows or [])):
+            for i in range(0, len(items), chunk_size):
+                resp = await self._post("/sync/collection", {key: items[i:i + chunk_size]})
+                summary["requests"] += 1
+                if isinstance(resp, dict) and resp.get("errors"):
+                    summary["errors"].extend(resp["errors"])
+        summary["errors"] = summary["errors"][:100]
+        return summary
 
     async def remove_from_collection(
         self, movies: list[dict] | None = None, shows: list[dict] | None = None,
+        chunk_size: int = 200,
     ) -> dict:
-        body: dict = {}
-        if movies:
-            body["movies"] = movies
-        if shows:
-            body["shows"] = shows
-        return await self._post("/sync/collection/remove", body)
+        """Remove items from the collection (also deletes their media copies
+        from every source, including MDBList's own Emby plugin)."""
+        summary: dict = {"requests": 0}
+        for key, items in (("movies", movies or []), ("shows", shows or [])):
+            for i in range(0, len(items), chunk_size):
+                await self._post("/sync/collection/remove", {key: items[i:i + chunk_size]})
+                summary["requests"] += 1
+        return summary
 
     # ═══════════════════════════════════════════════════════════════════════
     # Sync — Playback (resume points)
