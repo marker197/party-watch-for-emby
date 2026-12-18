@@ -131,6 +131,145 @@ async def get_watchlist_page():
         return "<h1>Page not found</h1>"
 
 
+_ARR_CACHE_TTL = 120  # seconds
+
+
+async def _load_arr_server_defs(db: AsyncSession, key: str) -> list[dict]:
+    """Return configured Radarr/Sonarr servers (Redis, then DB fallback)."""
+    import json as _json
+    from app.api.route_helpers import _get_setting
+
+    raw = await secure_get(key)
+    if not raw:
+        try:
+            raw = await _get_setting(db, key, "")
+        except Exception:
+            raw = ""
+    if not raw:
+        return []
+    try:
+        servers = _json.loads(raw)
+    except Exception:
+        return []
+    return [s for s in servers if isinstance(s, dict) and s.get("url") and s.get("api_key")]
+
+
+async def _fetch_arr_server(kind: str, srv: dict) -> list[dict]:
+    """Compact id list for one server, cached briefly in Redis."""
+    import hashlib
+    import json as _json
+
+    name = srv.get("name") or kind.capitalize()
+    cache_key = "watchlist_arr:" + kind + ":" + hashlib.sha1(
+        (srv["url"] + "|" + name).encode()
+    ).hexdigest()
+    r = None
+    try:
+        r = await get_redis()
+        cached = await r.get(cache_key)
+        if cached:
+            if isinstance(cached, bytes):
+                cached = cached.decode()
+            return _json.loads(cached)
+    except Exception:
+        r = None
+
+    out: list[dict] = []
+    if kind == "radarr":
+        from app.utils.radarr_client import RadarrClient
+        client = RadarrClient(srv["url"], srv["api_key"], name)
+    else:
+        from app.utils.sonarr_client import SonarrClient
+        client = SonarrClient(srv["url"], srv["api_key"], name)
+    try:
+        if kind == "radarr":
+            rows = await asyncio.wait_for(client.get_all_movies(), timeout=20)
+            for m in rows:
+                out.append({
+                    "tmdb": str(m.get("tmdbId") or ""),
+                    "imdb": str(m.get("imdbId") or ""),
+                    "tvdb": "",
+                    "has_file": bool(m.get("hasFile")),
+                    "monitored": bool(m.get("monitored")),
+                })
+        else:
+            rows = await asyncio.wait_for(client.get_all_series(), timeout=20)
+            for sr in rows:
+                stats = sr.get("statistics") or {}
+                out.append({
+                    "tmdb": str(sr.get("tmdbId") or ""),
+                    "imdb": str(sr.get("imdbId") or ""),
+                    "tvdb": str(sr.get("tvdbId") or ""),
+                    "has_file": (stats.get("episodeFileCount") or 0) > 0,
+                    "monitored": bool(sr.get("monitored")),
+                })
+    finally:
+        try:
+            await client.close()
+        except Exception:
+            pass
+
+    if r is not None:
+        try:
+            await r.set(cache_key, _json.dumps(out), ex=_ARR_CACHE_TTL)
+        except Exception:
+            pass
+    return out
+
+
+async def _attach_arr_servers(db: AsyncSession, items: list[dict]) -> list[str]:
+    """Add item['arr_servers'] = [{name, kind, has_file, monitored}] for every
+    item found in a Radarr (movies) or Sonarr (shows) server.
+    Returns names of servers that could not be reached."""
+    failed: list[str] = []
+    jobs: list[tuple[str, dict]] = []
+    for kind in ("radarr", "sonarr"):
+        for srv in await _load_arr_server_defs(db, kind + "_servers"):
+            jobs.append((kind, srv))
+
+    for it in items:
+        it["arr_servers"] = []
+    if not jobs:
+        return failed
+
+    results = await asyncio.gather(
+        *[_fetch_arr_server(k, s) for k, s in jobs], return_exceptions=True
+    )
+    for (kind, srv), res in zip(jobs, results):
+        name = srv.get("name") or kind.capitalize()
+        if isinstance(res, Exception):
+            log.warning("watchlist.arr_fetch_failed", server=name, kind=kind, error=str(res))
+            failed.append(name)
+            continue
+        by_tmdb, by_imdb, by_tvdb = {}, {}, {}
+        for e in res:
+            if e["tmdb"] and e["tmdb"] != "0":
+                by_tmdb[e["tmdb"]] = e
+            if e["imdb"]:
+                by_imdb[e["imdb"]] = e
+            if e["tvdb"] and e["tvdb"] != "0":
+                by_tvdb[e["tvdb"]] = e
+        want_type = "movie" if kind == "radarr" else "show"
+        for it in items:
+            if it.get("item_type") != want_type:
+                continue
+            hit = None
+            if kind == "sonarr" and it.get("tvdb_id"):
+                hit = by_tvdb.get(str(it["tvdb_id"]))
+            if not hit and it.get("tmdb_id"):
+                hit = by_tmdb.get(str(it["tmdb_id"]))
+            if not hit and it.get("imdb_id"):
+                hit = by_imdb.get(str(it["imdb_id"]))
+            if hit:
+                it["arr_servers"].append({
+                    "name": name,
+                    "kind": kind,
+                    "has_file": hit["has_file"],
+                    "monitored": hit["monitored"],
+                })
+    return failed
+
+
 @router.get("/api/watchlist/merged/{user_id}")
 async def get_merged_watchlist(
     user_id: int,
@@ -152,8 +291,13 @@ async def get_merged_watchlist(
     simkl = None
     mdblist = None
 
+    if not user.simkl_access_token:
+        log.info("watchlist.simkl_not_linked", user_id=user_id,
+                 emby_username=user.emby_username)
     try:
         from app.utils.simkl_client import SimklClient
+        if not user.simkl_access_token:
+            raise RuntimeError("simkl not linked")
         simkl = SimklClient(
             access_token=user.simkl_access_token,
             refresh_token=user.simkl_refresh_token,
@@ -308,11 +452,21 @@ async def get_merged_watchlist(
 
     items = sorted(seen.values(), key=lambda x: (x.get("title") or "").lower())
 
+    # Which Radarr / Sonarr server(s) already hold each item
+    try:
+        arr_failed = await _attach_arr_servers(db, items)
+    except Exception as exc:
+        log.warning("watchlist.arr_attach_failed", error=str(exc))
+        arr_failed = ["Radarr/Sonarr"]
+        for it in items:
+            it.setdefault("arr_servers", [])
+
     return {
         "items": items,
         "total": len(items),
         "simkl_count": len(simkl_raw),
         "mdblist_count": len(mdblist_raw),
+        "arr_servers_failed": arr_failed,
     }
 
 

@@ -315,6 +315,7 @@
     .modal-buttons .btn { flex: 1; }
   </style>
 <script src="/static/js/csrf.js"></script>
+<script src="/static/js/user-select.js"></script>
 <link rel="stylesheet" href="/static/css/sidebar.css">
 </head>
 <body>
@@ -908,6 +909,16 @@
         <div style="display:flex;gap:8px;align-items:center;">
           <button class="btn btn-green" onclick="runCollectionSync(this)" id="btnCollectionSync">Sync Collection</button>
         </div>
+        <label style="display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-weight:normal;cursor:pointer;">
+          <input type="checkbox" id="collectionAutoSync" onchange="saveCollectionAuto(this)" style="margin-top:3px;">
+          <span>
+            Automatically add new items to the MDBList collection
+            <span style="display:block;color:var(--text-dim);font-size:0.78rem;">
+              When Emby adds a movie or series, a new-items-only sync runs about a minute later. Each item keeps its Emby date added.
+            </span>
+          </span>
+        </label>
+        <div id="collectionAutoStatus" style="font-size:0.78rem;color:var(--text-dim);margin-top:6px;"></div>
         <div id="collectionSyncResult" style="font-size:0.8rem;margin-top:8px;"></div>
       </div>
     </div>
@@ -1092,6 +1103,7 @@
       loadWatchlistSyncSettings();
       loadQueueSettings();
       loadRewatchSettings();
+      loadCollectionAuto();
       loadTmdbSettings();
       loadMdblistSettings();
       loadNotifyConfig();
@@ -2473,7 +2485,7 @@
         const users = await r.json();
         if (Array.isArray(users) && users.length > 0) {
           // Pick the first user with a linked Simkl account (has active token)
-          const linked = users.find(u => u.linked) || users.find(u => u.simkl_username) || users[0];
+          const linked = SuiteUser.pick(users);
           currentUserId = linked.id;
         }
       } catch(e) {}
@@ -2799,6 +2811,53 @@
       }
     }
 
+    async function loadCollectionAuto() {
+      var cb = document.getElementById('collectionAutoSync');
+      if (!cb) return;
+      try {
+        var r = await fetch('/api/mdblist/collection/auto');
+        if (!r.ok) return;
+        var d = await r.json();
+        cb.checked = !!d.enabled;
+        showCollectionAutoStatus(d.last_run);
+      } catch (e) { /* leave unticked */ }
+    }
+
+    function showCollectionAutoStatus(last) {
+      var el = document.getElementById('collectionAutoStatus');
+      if (!el) return;
+      if (!last || !last.status) { el.textContent = ''; return; }
+      var when = last.at ? new Date(last.at).toLocaleString() : '';
+      if (last.status === 'ok') {
+        el.style.color = 'var(--text-dim)';
+        el.textContent = 'Last automatic run ' + when + ': added ' + (last.added_movies || 0) +
+          ' movie(s), ' + (last.added_shows || 0) + ' show(s)' +
+          (last.trigger ? ' (triggered by ' + last.trigger + ')' : '') + '.';
+      } else if (last.status === 'error') {
+        el.style.color = 'var(--red)';
+        el.textContent = 'Last automatic run ' + when + ' failed: ' + (last.error || 'unknown error');
+      } else {
+        el.textContent = '';
+      }
+    }
+
+    async function saveCollectionAuto(cb) {
+      var want = cb.checked;
+      try {
+        var r = await fetch('/api/mdblist/collection/auto', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: want })
+        });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+      } catch (e) {
+        cb.checked = !want;
+        var el = document.getElementById('collectionAutoStatus');
+        el.style.color = 'var(--red)';
+        el.textContent = 'Could not save: ' + e.message;
+      }
+    }
+
     function escapeHtml(s) {
       if (!s) return '';
       return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -3049,7 +3108,7 @@
           push_ratings: document.getElementById('traktPushRatings').checked,
           push_watched: document.getElementById('traktPushWatched').checked,
           push_watchlist: document.getElementById('traktPushWatchlist').checked,
-          user_id: window._currentUserId || 1,
+          user_id: window._currentUserId || SuiteUser.get() || 1,
         };
 
         const res = await fetch('/api/import/trakt/push', {

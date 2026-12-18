@@ -76,6 +76,7 @@
     .toggle-btn { background:none; border:none; color:var(--accent-light); cursor:pointer; font-size:0.8rem; padding:4px 8px; }
   </style>
 <script src="/static/js/csrf.js"></script>
+<script src="/static/js/user-select.js"></script>
 <link rel="stylesheet" href="/static/css/sidebar.css">
 </head>
 <body>
@@ -152,6 +153,8 @@ async function loadUsers() {
       .map(u => '<option value="' + u.id + '">' + escapeHtml(u.emby_username || u.emby_user_id) + '</option>')
       .join('');
     if (sel.options.length > 0) {
+      var chosen = SuiteUser.pick(users.filter(u => u.linked));
+      if (chosen) sel.value = chosen.id;
       currentUserId = parseInt(sel.value);
       loadReport();
     }

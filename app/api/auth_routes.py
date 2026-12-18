@@ -444,7 +444,7 @@ async def simkl_poll(request: Request, db: AsyncSession = Depends(get_db)):
 
 @router.get("/auth/users")
 async def list_users(db: AsyncSession = Depends(get_db)):
-    users = (await db.execute(select(User))).scalars().all()
+    users = (await db.execute(select(User).order_by(User.id))).scalars().all()
     now = datetime.now(timezone.utc)
     result = []
     for u in users:
@@ -484,6 +484,146 @@ async def list_users(db: AsyncSession = Depends(get_db)):
             **token_info,
         })
     return result
+
+
+# Redis keys that hold one user's data, keyed by the internal user id.
+_USER_REDIS_EXACT = (
+    "queue_overflow", "queue_weights", "queue_staleness", "ml_drift",
+    "scrobble_audit", "scrobble_dismissed", "scrobble_audit_dismissed",
+    "rewatch:settings", "rewatch:suggestions", "rewatch_settings",
+    "history_recs_v1", "continue_watching_v2", "playback_sync_v1",
+    "watch_stats_v5", "watchlist_sync:last_run", "backfill_lock",
+    "library_health_v2",
+    "mdblist_published_list:queue", "mdblist_published_list:scrobble_misses",
+)
+# "<prefix>:<id>:..." families
+_USER_REDIS_WILDCARD = (
+    "scrobble_dedup", "scrobble_init_suppress", "airing_alerts:response",
+)
+
+
+@router.delete("/auth/users/{user_id}")
+async def delete_user(
+    user_id: int,
+    db: AsyncSession = Depends(get_db),
+    _user: User = Depends(get_current_user),
+):
+    """Remove a user and ALL of their data; other users are not touched.
+
+    Deletes the user row and every row in every table with a ``user_id``
+    column, the user's Redis keys, and their ML model files.  Afterwards the
+    user-id counter is moved to the next free number, so if no users remain the
+    next user linked becomes id 1 (and starts with a clean slate).
+    """
+    import glob
+    import os
+    from sqlalchemy import delete as sa_delete, text as sa_text
+    from app.models.schema import WatchParty
+    from app.utils.database import Base
+
+    user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if not user:
+        raise HTTPException(404, "User not found")
+    name = user.emby_username or user.emby_user_id
+
+    r = await get_redis()
+    if await r.get(f"backfill_lock:{user_id}"):
+        raise HTTPException(409, "A history import is running for this user. Wait for it to finish.")
+    active = (await db.execute(
+        select(WatchParty.id).where(
+            WatchParty.host_user_id == user_id, WatchParty.status != "ended",
+        ).limit(1)
+    )).first()
+    if active:
+        raise HTTPException(409, "This user is hosting an active watch party. End it first.")
+
+    # Model files recorded in the DB (read before the rows go away)
+    model_paths: list[str] = []
+    try:
+        rows = (await db.execute(
+            sa_text("SELECT model_path FROM ml_models WHERE user_id = :u"), {"u": user_id}
+        )).all()
+        model_paths = [row[0] for row in rows if row[0]]
+    except Exception:
+        await db.rollback()
+
+    removed: dict[str, int] = {}
+    try:
+        # Watch parties this user hosted: their child rows first (no DB cascade
+        # on these tables), then the parties themselves.
+        hosted = sa_text("SELECT id FROM watch_parties WHERE host_user_id = :u")
+        for child in ("watch_party_reactions", "watch_party_comments", "watch_party_participants"):
+            await db.execute(
+                sa_text(f"DELETE FROM {child} WHERE party_id IN ({hosted.text})"), {"u": user_id}
+            )
+        res = await db.execute(sa_text("DELETE FROM watch_parties WHERE host_user_id = :u"), {"u": user_id})
+        if res.rowcount:
+            removed["watch_parties"] = res.rowcount
+
+        # Every table with a user_id column (children before parents).
+        for table in reversed(Base.metadata.sorted_tables):
+            if table.name == "users" or "user_id" not in table.c:
+                continue
+            res = await db.execute(sa_delete(table).where(table.c.user_id == user_id))
+            if res.rowcount:
+                removed[table.name] = res.rowcount
+
+        await db.execute(sa_delete(User).where(User.id == user_id))
+        await db.commit()
+    except Exception as exc:
+        await db.rollback()
+        log.error("user_delete.failed", user_id=user_id, error=str(exc)[:200])
+        raise HTTPException(500, f"Could not remove user: {str(exc)[:200]}")
+
+    # Move the id counter to max(id)+1 (=1 when no users remain) so the next
+    # user can take the lowest free id.  Safe: never lower than an existing id.
+    try:
+        await db.execute(sa_text(
+            "SELECT setval(pg_get_serial_sequence('users','id'), "
+            "COALESCE((SELECT MAX(id) FROM users), 0) + 1, false)"
+        ))
+        await db.commit()
+    except Exception as exc:
+        await db.rollback()
+        log.warning("user_delete.sequence_reset_failed", error=str(exc)[:120])
+
+    # Redis: this user's keys (exact names, then "<prefix>:<id>:*" families)
+    redis_deleted = 0
+    try:
+        for prefix in _USER_REDIS_EXACT:
+            redis_deleted += int(await r.delete(f"{prefix}:{user_id}") or 0)
+        for prefix in _USER_REDIS_WILDCARD:
+            async for key in r.scan_iter(match=f"{prefix}:{user_id}:*", count=200):
+                redis_deleted += int(await r.delete(key) or 0)
+        async for key in r.scan_iter(match=f"universe:{user_id}:*", count=200):
+            redis_deleted += int(await r.delete(key) or 0)
+    except Exception as exc:
+        log.warning("user_delete.redis_cleanup_failed", error=str(exc)[:120])
+
+    # ML model files
+    models_dir = os.path.realpath("/app/models")
+    candidates = set(model_paths)
+    candidates.add(os.path.join(models_dir, f"user_{user_id}.pkl"))
+    candidates.update(glob.glob(os.path.join(models_dir, f"{user_id}_v*.pkl")))
+    files_deleted = 0
+    for path in candidates:
+        try:
+            real = os.path.realpath(path)
+            if real.startswith(models_dir + os.sep) and os.path.isfile(real):
+                os.remove(real)
+                files_deleted += 1
+        except Exception:
+            pass
+
+    log.info("user_delete.done", user_id=user_id, name=name,
+             tables=removed, redis_keys=redis_deleted, model_files=files_deleted)
+    return {
+        "status": "ok",
+        "removed_user": name,
+        "rows_deleted": removed,
+        "redis_keys_deleted": redis_deleted,
+        "model_files_deleted": files_deleted,
+    }
 
 
 @router.get("/auth/emby-users")

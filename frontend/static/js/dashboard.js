@@ -57,7 +57,7 @@ async function loadUsers() {
     ).join('');
 
     if (linkedUsers.length > 0) {
-      select.value = linkedUsers[0].id;
+      select.value = SuiteUser.pick(linkedUsers).id;
       switchUser();
     }
 
@@ -114,6 +114,7 @@ async function loadUsers() {
         metaHtml = `<span class="badge-linked">✓ linked</span>`;
         if (tokenLabel) metaHtml += `<span class="token-hint">${tokenLabel}</span>`;
         metaHtml += `<button class="btn-relink" onclick="relinkUser('${u.emby_user_id}','${esc(name)}')">re-link</button>`;
+        metaHtml += `<button class="btn-relink btn-remove-user" style="margin-left:6px;" data-id="${u.id}" data-name="${esc(name)}" onclick="removeUser(this)">remove</button>`;
       } else {
         metaHtml = `<span class="badge-unlinked">unlinked</span>`;
       }
@@ -154,6 +155,37 @@ function relinkUser(embyUserId, embyUsername) {
     }
     document.getElementById('btnStartLink').disabled = false;
     startLink();
+  }
+}
+
+async function removeUser(btn) {
+  const id = btn.dataset.id;
+  const name = btn.dataset.name;
+  if (!confirm('Remove user "' + name + '"?\n\n' +
+      'This permanently deletes everything stored for this user: watch history, ' +
+      'ratings, predictions, queue, dismissed items, cached data and ML model.\n' +
+      'Other users and your settings are not affected. Their Simkl account is not touched.')) {
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = 'removing…';
+  try {
+    const r = await fetch(API + '/auth/users/' + encodeURIComponent(id), { method: 'DELETE' });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const msg = typeof d.detail === 'string' ? d.detail : 'HTTP ' + r.status;
+      showAuthStatus('Could not remove ' + name + ': ' + msg, 'err');
+      btn.disabled = false;
+      btn.textContent = 'remove';
+      return;
+    }
+    showAuthStatus('Removed ' + name + ' and all of their data.', 'ok');
+    glog('User removed: ' + name, 'ok');
+    await loadUsers();
+  } catch (e) {
+    showAuthStatus('Could not remove ' + name + ': ' + e.message, 'err');
+    btn.disabled = false;
+    btn.textContent = 'remove';
   }
 }
 
@@ -430,6 +462,24 @@ function showAuthStatus(msg, level) {
   el.className = 'auth-status ' + level;
 }
 
+function _escHtml(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// Device-code prompt with a real link (opens in a new tab so this page stays
+// open and keeps polling).  Only http(s) URLs are made clickable.
+function showDeviceCodePrompt(url, code) {
+  const el = document.getElementById('authStatus');
+  const safeUrl = /^https?:\/\//i.test(url || '') ? url : 'https://simkl.com/pin';
+  const label = safeUrl.replace(/^https?:\/\//i, '').replace(/\/$/, '');
+  el.innerHTML = 'Open <a href="' + _escHtml(safeUrl) + '" target="_blank" rel="noopener noreferrer" ' +
+    'style="color:inherit;font-weight:700;text-decoration:underline;">' + _escHtml(label) + '</a>' +
+    ' and enter code: <strong style="letter-spacing:1px;">' + _escHtml(code) + '</strong>' +
+    ' &mdash; keep this page open, polling&hellip;';
+  el.className = 'auth-status info';
+}
+
 function hideAuthStatus() {
   const el = document.getElementById('authStatus');
   el.className = 'auth-status';
@@ -471,7 +521,7 @@ async function startLink() {
       return;
     }
     const d = await r.json();
-    showAuthStatus(`Go to ${d.verification_url} and enter code: ${d.user_code}   — polling…`, 'info');
+    showDeviceCodePrompt(d.verification_url, d.user_code);
     btn.textContent = 'Polling…';
 
     const expiresIn = (d.expires_in || 600) * 1000;

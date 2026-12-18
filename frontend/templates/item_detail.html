@@ -414,6 +414,7 @@
 
 </style>
 <script src="/static/js/csrf.js"></script>
+<script src="/static/js/user-select.js"></script>
 <link rel="stylesheet" href="/static/css/sidebar.css">
 </head>
 <body>
@@ -936,7 +937,7 @@ async function submitRating(val) {
   status.textContent = 'Saving…';
   try {
     var body = {
-      user_id: itemData.user_id || 1,
+      user_id: itemData.user_id || SuiteUser.get() || 1,
       imdb_id: itemData.imdb_id || '',
       tmdb_id: itemData.tmdb_id || '',
       rating: val,

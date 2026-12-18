@@ -863,6 +863,24 @@ async def sync_mdblist_collection(
 ):
     """Push the Emby library to MDBList's collection — new items only.
 
+    See _collection_sync_core for the algorithm.
+    """
+    api_key = await _get_mdblist_key(db)
+    if not api_key:
+        raise HTTPException(400, "MDBList API key not configured")
+    return await _collection_sync_core(
+        api_key, repair_dates=repair_dates, remove_missing=remove_missing, force=force,
+    )
+
+
+async def _collection_sync_core(
+    api_key: str,
+    repair_dates: bool = False,
+    remove_missing: bool = False,
+    force: bool = False,
+) -> dict:
+    """Push the Emby library to MDBList's collection — new items only.
+
     1. Reads MDBList's existing collection (cursor-paged, per media type).
     2. Compares with the Emby library by TMDB / IMDB / TVDB id, per type.
     3. Sends only the items MDBList does not have, each with its Emby
@@ -870,12 +888,9 @@ async def sync_mdblist_collection(
 
     MDBList's POST is add-or-update, so re-sending an item overwrites its
     collected_at; sending the true date keeps repeat syncs harmless.
+    Raises HTTPException on failure (callers decide how to surface it).
     """
     from app.utils.mdblist_client import MDBListClient
-
-    api_key = await _get_mdblist_key(db)
-    if not api_key:
-        raise HTTPException(400, "MDBList API key not configured")
 
     # ── 1. Library + Emby dates ────────────────────────────────────────
     library = await LibraryCache.get_all_items()
@@ -1067,6 +1082,124 @@ async def sync_mdblist_collection(
         return {"status": "ok", **stats}
     finally:
         await client.close()
+
+
+# ── Auto-add new Emby items to the MDBList collection ──────────────────────
+
+_AUTO_SETTING_KEY = "mdblist_collection_auto_sync"
+_AUTO_RESULT_KEY = "mdblist_collection_auto_last"
+_AUTO_PENDING_KEY = "mdblist_collection_auto_pending"
+_AUTO_LOCK_KEY = "mdblist_collection_auto_lock"
+_AUTO_DELAY_SECONDS = 45
+
+
+async def collection_auto_enabled() -> bool:
+    """True when the 'auto-add new items to MDBList collection' tick box is on."""
+    try:
+        async with async_session_ctx() as db:
+            return (await _get_setting(db, _AUTO_SETTING_KEY, "false")).lower() == "true"
+    except Exception:
+        return False
+
+
+@router.get("/api/mdblist/collection/auto")
+async def get_collection_auto(db: AsyncSession = Depends(get_db)):
+    """Current auto-add setting plus the result of the last automatic run."""
+    import json as _json
+    enabled = (await _get_setting(db, _AUTO_SETTING_KEY, "false")).lower() == "true"
+    last = None
+    try:
+        r = await get_redis()
+        raw = await r.get(_AUTO_RESULT_KEY)
+        if raw:
+            last = _json.loads(raw)
+    except Exception:
+        pass
+    return {"enabled": enabled, "last_run": last}
+
+
+@router.put("/api/mdblist/collection/auto")
+async def set_collection_auto(
+    body: dict,
+    db: AsyncSession = Depends(get_db),
+    _user: User = Depends(get_current_user),
+):
+    """Turn automatic adding of new library items to the MDBList collection on/off."""
+    enabled = bool(body.get("enabled"))
+    await _put_setting(db, _AUTO_SETTING_KEY, "true" if enabled else "false")
+    await db.commit()
+    return {"status": "ok", "enabled": enabled}
+
+
+async def schedule_collection_auto_sync(title: str = "") -> None:
+    """Called from the Emby new-item webhook (only when the setting is on).
+
+    A burst of events (e.g. 8 episodes of one series) shares one run: the first
+    event takes a short-lived lock and schedules the run after a delay, giving
+    Emby time to finish writing the items; later events just mark more work as
+    pending and are covered by that same run.
+    """
+    import asyncio
+    try:
+        r = await get_redis()
+        await r.set(_AUTO_PENDING_KEY, "1", ex=600)
+        got_lock = await r.set(_AUTO_LOCK_KEY, "1", ex=300, nx=True)
+    except Exception as exc:
+        log.warning("mdblist.collection_auto.redis_unavailable", error=str(exc)[:120])
+        return
+    if not got_lock:
+        log.debug("mdblist.collection_auto.already_scheduled", title=title)
+        return
+    asyncio.create_task(_run_collection_auto_sync(title))
+
+
+async def _run_collection_auto_sync(first_title: str = "") -> None:
+    """Wait for the burst to settle, then run the new-items-only sync once."""
+    import asyncio
+    import json as _json
+    result: dict = {"at": datetime.now(timezone.utc).isoformat(), "trigger": first_title}
+    r = None
+    try:
+        r = await get_redis()
+        # Loop so items that arrive while a run is in flight get a follow-up run.
+        for _ in range(3):
+            await asyncio.sleep(_AUTO_DELAY_SECONDS)
+            await r.delete(_AUTO_PENDING_KEY)
+            async with async_session_ctx() as db:
+                if (await _get_setting(db, _AUTO_SETTING_KEY, "false")).lower() != "true":
+                    result["status"] = "disabled"
+                    break
+                api_key = await _get_mdblist_key(db)
+            if not api_key:
+                result.update(status="error", error="MDBList API key not configured")
+                break
+            try:
+                stats = await _collection_sync_core(api_key)
+                result.update(
+                    status="ok",
+                    added_movies=stats.get("added_movies", 0),
+                    added_shows=stats.get("added_shows", 0),
+                    post_errors=len(stats.get("post_errors", []) or []),
+                )
+                log.info("mdblist.collection_auto.done", **{
+                    k: result[k] for k in ("added_movies", "added_shows", "post_errors")})
+            except HTTPException as exc:
+                result.update(status="error", error=str(exc.detail)[:300])
+                log.warning("mdblist.collection_auto.failed", error=result["error"])
+                break
+            except Exception as exc:
+                result.update(status="error", error=str(exc)[:300])
+                log.warning("mdblist.collection_auto.failed", error=result["error"])
+                break
+            if not await r.get(_AUTO_PENDING_KEY):
+                break
+    finally:
+        try:
+            if r is not None:
+                await r.set(_AUTO_RESULT_KEY, _json.dumps(result), ex=86400 * 30)
+                await r.delete(_AUTO_LOCK_KEY)
+        except Exception:
+            pass
 
 
 # ═══════════════════════════════════════════════════════════════════════════

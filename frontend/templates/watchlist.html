@@ -65,6 +65,8 @@
     .badge-simkl { background: rgba(123,104,238,0.1); color: var(--accent-light); }
     .badge-mdblist { background: rgba(210,153,34,0.12); color: var(--orange); }
     .badge-library { background: rgba(74,173,110,0.12); color: var(--green); }
+    .badge-arr { background: rgba(80,140,230,0.14); color: #6aa3ee; }
+    .badge-arr.nofile { background: rgba(230,160,60,0.14); color: #e0a03c; }
     .badge-missing { background: rgba(224,82,82,0.1); color: var(--red); }
     .remove-btn {
       position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 50%;
@@ -84,6 +86,7 @@
     .toast.warn { border-left-color: var(--orange); }
   </style>
 <script src="/static/js/csrf.js"></script>
+<script src="/static/js/user-select.js"></script>
 <link rel="stylesheet" href="/static/css/sidebar.css">
 </head>
 <body>
@@ -137,6 +140,7 @@
   <button class="filter-btn active" onclick="setFilter('all',this)">All</button>
   <button class="filter-btn" onclick="setFilter('movie',this)">Movies</button>
   <button class="filter-btn" onclick="setFilter('show',this)">Shows</button>
+  <button class="filter-btn" onclick="setFilter('arr',this)">In Radarr/Sonarr</button>
   <button class="filter-btn" onclick="setFilter('missing',this)">Missing</button>
   <input type="text" class="search-box" id="searchBox" placeholder="Search titles…" oninput="renderGrid()">
 </div>
@@ -196,11 +200,13 @@ async function loadUsers() {
     users.forEach(function(u) {
       var opt = document.createElement('option');
       opt.value = u.id;
-      opt.textContent = u.emby_username || ('User ' + u.id);
+      opt.textContent = (u.emby_username || ('User ' + u.id)) + (u.linked ? '' : ' (Simkl not linked)');
       sel.appendChild(opt);
     });
     if (users.length > 0) {
-      currentUserId = users[0].id;
+      var pick = SuiteUser.pick(users);
+      currentUserId = pick.id;
+      sel.value = pick.id;
       loadWatchlist();
     }
   } catch(e) {
@@ -222,7 +228,10 @@ async function loadWatchlist() {
     var data = await r.json();
     allItems = data.items || [];
     document.getElementById('statsBar').textContent =
-      data.total + ' items — Simkl: ' + data.simkl_count + ' / MDBList: ' + data.mdblist_count;
+      data.total + ' items — Simkl: ' + data.simkl_count + ' / MDBList: ' + data.mdblist_count +
+      ((data.arr_servers_failed || []).length
+        ? ' — could not reach: ' + data.arr_servers_failed.join(', ') + ' (items may show Missing)'
+        : '');
     renderGrid();
   } catch(e) {
     document.getElementById('gridContainer').innerHTML = '<div class="empty">Failed to load watchlist: ' + esc(e.message) + '</div>';
@@ -246,15 +255,21 @@ function getTmdbPoster(posterPath) {
   return '/api/tmdb/image/w185' + posterPath;
 }
 
-function renderGrid() {
+function getFiltered() {
   var search = (document.getElementById('searchBox').value || '').toLowerCase().trim();
-  var filtered = allItems.filter(function(item) {
+  return allItems.filter(function(item) {
+    var inArr = (item.arr_servers || []).length > 0;
     if (currentFilter === 'movie' && item.item_type !== 'movie') return false;
     if (currentFilter === 'show' && item.item_type !== 'show') return false;
-    if (currentFilter === 'missing' && item.in_library) return false;
+    if (currentFilter === 'arr' && (item.in_library || !inArr)) return false;
+    if (currentFilter === 'missing' && (item.in_library || inArr)) return false;
     if (search && (item.title || '').toLowerCase().indexOf(search) === -1) return false;
     return true;
   });
+}
+
+function renderGrid() {
+  var filtered = getFiltered();
 
   if (!filtered.length) {
     document.getElementById('gridContainer').innerHTML = '<div class="empty">No items match this filter.</div>';
@@ -283,6 +298,12 @@ function renderGrid() {
 
     if (item.in_library) {
       html += '<span class="badge badge-library">In Library</span>';
+    } else if ((item.arr_servers || []).length) {
+      item.arr_servers.forEach(function(a) {
+        var state = a.has_file ? 'downloaded' : (a.monitored ? 'monitored, not downloaded yet' : 'not monitored');
+        html += '<span class="badge badge-arr' + (a.has_file ? '' : ' nofile') + '" title="' +
+          esc(a.kind === 'radarr' ? 'Radarr' : 'Sonarr') + ': ' + esc(state) + '">' + esc(a.name) + '</span>';
+      });
     } else {
       html += '<span class="badge badge-missing">Missing</span>';
     }
@@ -295,15 +316,7 @@ function renderGrid() {
 
 async function removeItem(idx, ev) {
   if (ev) { ev.stopPropagation(); ev.preventDefault(); }
-  var filtered = allItems.filter(function(item) {
-    var search = (document.getElementById('searchBox').value || '').toLowerCase().trim();
-    if (currentFilter === 'movie' && item.item_type !== 'movie') return false;
-    if (currentFilter === 'show' && item.item_type !== 'show') return false;
-    if (currentFilter === 'missing' && item.in_library) return false;
-    if (search && (item.title || '').toLowerCase().indexOf(search) === -1) return false;
-    return true;
-  });
-  var item = filtered[idx];
+  var item = getFiltered()[idx];
   if (!item) return;
 
   if (!confirm('Remove "' + item.title + '" from both Simkl and MDBList watchlists?')) return;

@@ -959,6 +959,39 @@ async def emby_webhook(request: Request, db: AsyncSession = Depends(get_db)):
                     except Exception:
                         pass
 
+            # ── Auto-add to MDBList collection (optional, new items only) ──
+            # Only runs when the "auto-add new items" tick box is on.  For an
+            # Episode, make sure its Series is in the library cache first (the
+            # collection sync reads the cache, and the Series webhook may not
+            # have been seen), then let the debounced sync handle the burst.
+            if not _is_unpack and item_type_raw in ("Movie", "Series", "Episode"):
+                try:
+                    from app.api.mdblist_routes import (
+                        collection_auto_enabled, schedule_collection_auto_sync,
+                    )
+                    if await collection_auto_enabled():
+                        if item_type_raw == "Episode" and series_emby_id and series_provider_ids:
+                            _series_cached = False
+                            for _pt in ("Tmdb", "Imdb", "Tvdb"):
+                                _pv = series_provider_ids.get(_pt)
+                                if _pv and await LibraryCache.find_by_provider_id(_pt, str(_pv)):
+                                    _series_cached = True
+                                    break
+                            if not _series_cached:
+                                _se = EmbyClient()
+                                try:
+                                    _series_items = await _se.get_items_by_ids([series_emby_id])
+                                finally:
+                                    await _se.close()
+                                if _series_items:
+                                    await LibraryCache._cache_item(_series_items[0], item_type="series")
+                        # Items without provider IDs have nothing to match on yet;
+                        # a later event will cover them.
+                        if item_type_raw == "Episode" or has_provider_ids:
+                            await schedule_collection_auto_sync(display_name or item_name or "")
+                except Exception as _ae:
+                    log.debug("webhook.collection_auto_failed", error=str(_ae)[:120])
+
             # Determine which IDs and queue item_type to match
             if item_type_raw == "Movie":
                 match_type = "movie"
