@@ -453,6 +453,7 @@ class UniverseDiscoveryService:
                             "chronological_order": i.chronological_order,
                             "in_library": i.in_library,
                             "watched": i.watched,
+                            "manually_watched": bool(i.manually_watched),
                             "emby_item_id": i.emby_item_id,
                             "imdb_id": i.imdb_id,
                             "tmdb_id": i.tmdb_id,
@@ -502,8 +503,12 @@ class UniverseDiscoveryService:
         # Get all movies from library
         async with async_session() as db:
             first_user = (await db.execute(
-                select(User).order_by(User.id)
+                select(User).where(User.simkl_access_token.isnot(None)).order_by(User.id)
             )).scalars().first()
+            if not first_user:
+                first_user = (await db.execute(
+                    select(User).order_by(User.id)
+                )).scalars().first()
         emby_user_id = first_user.emby_user_id if first_user else None
 
         movies = await self.emby.get_all_movies(user_id=emby_user_id)
@@ -877,8 +882,12 @@ class UniverseDiscoveryService:
         """
         async with async_session() as db:
             first_user = (await db.execute(
-                select(User).order_by(User.id)
+                select(User).where(User.simkl_access_token.isnot(None)).order_by(User.id)
             )).scalars().first()
+            if not first_user:
+                first_user = (await db.execute(
+                    select(User).order_by(User.id)
+                )).scalars().first()
         emby_user_id = first_user.emby_user_id if first_user else None
 
         movies = await self.emby.get_all_movies(
@@ -1009,7 +1018,9 @@ class UniverseDiscoveryService:
                     emby_item, quality_label, has_dup = _pick_version(candidates, pref)
                     ui.in_library = True
                     ui.emby_item_id = emby_item["Id"]
-                    ui.watched = emby_item.get("UserData", {}).get("Played", False)
+                    # Only update watched from Emby if not manually marked
+                    if not ui.manually_watched:
+                        ui.watched = emby_item.get("UserData", {}).get("Played", False)
                     matched += 1
                     if method:
                         match_methods[method] += 1
@@ -1031,7 +1042,10 @@ class UniverseDiscoveryService:
                         except Exception:
                             pass
                 else:
-                    ui.in_library = False
+                    # Don't reset manually-watched items
+                    if not ui.manually_watched:
+                        ui.in_library = False
+                        ui.watched = False
                     ui.emby_item_id = None
 
             await db.commit()
@@ -1055,8 +1069,12 @@ class UniverseDiscoveryService:
         """
         async with async_session() as db:
             first_user = (await db.execute(
-                select(User).order_by(User.id)
+                select(User).where(User.simkl_access_token.isnot(None)).order_by(User.id)
             )).scalars().first()
+            if not first_user:
+                first_user = (await db.execute(
+                    select(User).order_by(User.id)
+                )).scalars().first()
             emby_user_id = first_user.emby_user_id if first_user else None
 
             universes = (await db.execute(

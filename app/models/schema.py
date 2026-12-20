@@ -217,6 +217,7 @@ class UniverseItem(Base):
     chronological_order = Column(Integer)
     in_library = Column(Boolean, default=False)
     watched = Column(Boolean, default=False)
+    manually_watched = Column(Boolean, default=False)
 
     universe = relationship("Universe", back_populates="items")
 

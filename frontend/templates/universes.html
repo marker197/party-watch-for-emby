@@ -303,6 +303,17 @@
       color: #fff;
     }
 
+    .item-check:hover {
+      opacity: 0.7;
+      transform: scale(1.15);
+      transition: all 0.15s;
+    }
+
+    .item.watched.manual .item-check {
+      background: var(--orange);
+      color: var(--bg);
+    }
+
     .item-title {
       flex: 1;
     }
@@ -1005,7 +1016,8 @@
       let html = items.map((item, idx) => {
         const status = item.watched ? 'watched' : item.in_library ? 'unwatched' : 'unavailable';
         const statusIcon = status === 'watched' ? '✓' : '○';
-        const statusText = status === 'watched' ? 'Watched' : status === 'unwatched' ? 'Unwatched' : 'Unavailable';
+        const manualTag = item.manually_watched ? ' (manual)' : '';
+        const statusText = status === 'watched' ? 'Watched' + manualTag : status === 'unwatched' ? 'Unwatched' : 'Unavailable';
 
         // Missing items get a checkbox for Radarr
         const radarrCheck = !item.in_library
@@ -1013,10 +1025,10 @@
           : '';
 
         return `
-          <div class="item ${status}" draggable="true" data-idx="${idx}" data-item-id="${item.id}" data-emby-id="${item.emby_item_id || ''}" data-universe-id="${universeId}">
+          <div class="item ${status}${item.manually_watched ? ' manual' : ''}" draggable="true" data-idx="${idx}" data-item-id="${item.id}" data-emby-id="${item.emby_item_id || ''}" data-universe-id="${universeId}">
             <span class="drag-handle">☰</span>
             ${radarrCheck}
-            <div class="item-check" title="${statusText}">${statusIcon}</div>
+            <div class="item-check" title="${statusText} — click to toggle" onclick="event.stopPropagation(); toggleWatched(${universeId}, ${item.id}, ${!item.watched})" style="cursor:pointer;">${statusIcon}</div>
             <div class="item-title">${escapeHtml(item.title)}${item.quality ? `<span class="quality-badge quality-badge-${item.quality.toLowerCase()}">${escapeHtml(item.quality)}</span>` : ''}${item.has_duplicate ? `<span class="quality-badge quality-badge-dup">DUP</span>` : ''}</div>
             <div class="item-year">${item.year ?? ""}</div>
             <button onclick="removeItem(${universeId}, ${item.id}, '${escapeHtml(item.title).replace(/'/g, "\\'")}')" title="Remove from universe" style="background:none;border:none;color:var(--text-dim);cursor:pointer;font-size:0.75rem;padding:2px 4px;opacity:0.4;transition:opacity 0.15s;" onmouseover="this.style.opacity='1';this.style.color='var(--red)'" onmouseout="this.style.opacity='0.4';this.style.color='var(--text-dim)'">✕</button>
@@ -1029,8 +1041,11 @@
 
       html += `<button class="btn-save-order" id="btnSaveOrder-${universeId}" onclick="saveOrder(${universeId})" style="display:none;">💾 Save Order</button>`;
 
-      if (hasLibraryItems) {
+      const allInLibrary = items.length > 0 && items.every(i => i.in_library);
+      if (hasLibraryItems && !allInLibrary) {
         html += `<button class="btn-send" onclick="sendToEmby(${universeId})">📤 Send to Emby</button>`;
+      }
+      if (hasLibraryItems) {
         html += `<span class="reorder-hint">Drag items to reorder</span>`;
       }
 
@@ -1462,6 +1477,25 @@
         const data = await resp.json();
         if (data.status === 'ok') {
           showToast(`✓ Removed "${data.removed}"`);
+          await loadUniverses();
+        } else {
+          showToast('Error: ' + (data.reason || 'unknown'));
+        }
+      } catch (err) {
+        showToast('Error: ' + err.message);
+      }
+    }
+
+    async function toggleWatched(universeId, itemId, watched) {
+      try {
+        const resp = await fetch(`/api/universes/${universeId}/items/${itemId}/watched`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({watched})
+        });
+        const data = await resp.json();
+        if (data.status === 'ok') {
+          showToast(watched ? '✓ Marked as watched' : '✓ Marked as unwatched');
           await loadUniverses();
         } else {
           showToast('Error: ' + (data.reason || 'unknown'));

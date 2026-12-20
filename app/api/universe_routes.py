@@ -659,8 +659,12 @@ async def reorder_universe(universe_id: int, payload: dict, _user: User = Depend
         await db.commit()
 
         first_user = (await db.execute(
-            select(User).order_by(User.id)
+            select(User).where(User.simkl_access_token.isnot(None)).order_by(User.id)
         )).scalars().first()
+        if not first_user:
+            first_user = (await db.execute(
+                select(User).order_by(User.id)
+            )).scalars().first()
         emby_user_id = first_user.emby_user_id if first_user else None
 
     # Recreate Emby playlist with new order
@@ -767,6 +771,41 @@ async def remove_universe_item(universe_id: int, item_id: int, _user: User = Dep
 
         await db.commit()
     return {"status": "ok", "removed": title}
+
+
+@router.post("/api/universes/{universe_id}/items/{item_id}/watched")
+async def toggle_watched(universe_id: int, item_id: int, payload: dict, _user: User = Depends(get_current_user)):
+    """Toggle manually-watched status for a universe item."""
+    watched = bool(payload.get("watched", False))
+
+    async with async_session_ctx() as db:
+        item = (await db.execute(
+            select(UniverseItem).where(
+                UniverseItem.id == item_id,
+                UniverseItem.universe_id == universe_id,
+            )
+        )).scalar_one_or_none()
+        if not item:
+            return {"status": "error", "reason": "item_not_found"}
+
+        item.manually_watched = watched
+        item.watched = watched
+        if watched:
+            item.in_library = True
+        else:
+            # Un-marking: revert in_library only if no actual Emby match
+            if not item.emby_item_id:
+                item.in_library = False
+
+        await db.commit()
+
+        return {
+            "status": "ok",
+            "item_id": item.id,
+            "watched": item.watched,
+            "in_library": item.in_library,
+            "manually_watched": item.manually_watched,
+        }
 
 
 @router.get("/api/universes/auto-discover/setting")
