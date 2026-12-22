@@ -669,9 +669,9 @@ async def emby_webhook(request: Request, db: AsyncSession = Depends(get_db)):
 
         # ── Send scrobble/stop to clear Simkl "watching" state ──────────
         # Only for actual playback stops (not manual mark-as-played).
-        # If progress > 80%, Simkl auto-adds to history (action=scrobble)
-        # and we skip the manual add_to_history to avoid duplicates.
-        scrobble_already_added = False
+        # scrobble/stop clears the "currently watching" banner on Simkl
+        # but does NOT support rewatch tracking — that requires an
+        # explicit add_to_history call with ?allow_rewatch=yes.
         simkl_sync_error = ""
         if is_play_stop and user.simkl_access_token:
             try:
@@ -682,19 +682,17 @@ async def emby_webhook(request: Request, db: AsyncSession = Depends(get_db)):
                     result = await simkl.scrobble_stop(scrobble, progress=progress)
                     action = result.get("action", "") if isinstance(result, dict) else ""
                     if action == "scrobble":
-                        scrobble_already_added = True
-                        simkl_synced = True
+                        log.debug("webhook.simkl_scrobble_stop_ok", action=action)
             except Exception as e:
                 err_str = str(e)
-                if "409" in err_str:
-                    scrobble_already_added = True
-                    simkl_synced = True
-                elif "422" not in err_str:
+                if "409" not in err_str and "422" not in err_str:
                     log.warning("webhook.simkl_scrobble_stop_failed", error=err_str)
                     simkl_sync_error = err_str[:80]
 
-        # Scrobble to Simkl watch history if user has a token
-        if user.simkl_access_token and not scrobble_already_added:
+        # Always add to Simkl watch history (with ?allow_rewatch=yes)
+        # so rewatches create new history entries instead of being
+        # silently deduplicated by Simkl.
+        if user.simkl_access_token:
             try:
                 simkl = await _get_simkl_client()
 

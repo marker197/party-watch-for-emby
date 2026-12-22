@@ -105,6 +105,57 @@ async def _count_request() -> None:
         pass
 
 
+# Token rotation bookkeeping (process-wide).
+# Simkl V2 refresh tokens rotate. Many call sites build a short-lived SimklClient
+# straight from the DB row and never pass a persistence callback, so a refresh
+# used to be forgotten as soon as the client closed (and concurrent clients could
+# refresh with an already-spent refresh token). We now (a) serialise refreshes,
+# (b) remember old->new token pairs so a stale client adopts the newest tokens
+# instead of refreshing again, and (c) persist to the users table by default.
+_refresh_lock = asyncio.Lock()
+_rotated: dict[str, tuple[str, str, datetime]] = {}  # old refresh/access -> newest
+
+
+def _latest_tokens(refresh: str | None, access: str | None):
+    """Follow the rotation chain from a stale token to the newest known tokens."""
+    hit = None
+    for _ in range(10):
+        nxt = _rotated.get(refresh or "") or _rotated.get(access or "")
+        if not nxt:
+            break
+        hit = nxt
+        access, refresh = nxt[0], nxt[1]
+    return hit
+
+
+async def _persist_default(
+    old_access: str | None, old_refresh: str | None,
+    access: str, refresh: str, expires: datetime,
+) -> None:
+    """Write refreshed tokens to the users row that owned the old tokens."""
+    from sqlalchemy import or_, select
+    from app.models.schema import User
+    from app.utils.database import async_session
+
+    conds = []
+    if old_refresh:
+        conds.append(User.simkl_refresh_token == old_refresh)
+    if old_access:
+        conds.append(User.simkl_access_token == old_access)
+    if not conds:
+        return
+    async with async_session() as db:
+        rows = (await db.execute(select(User).where(or_(*conds)))).scalars().all()
+        for u in rows:
+            u.simkl_access_token = access
+            u.simkl_refresh_token = refresh
+            u.simkl_token_expires = expires
+        if rows:
+            await db.commit()
+        else:
+            log.warning("simkl.token_persist_no_user")
+
+
 # Callback type: receives (access_token, refresh_token, expires_at_naive_utc)
 TokenRefreshCallback = Callable[[str, str, datetime], Awaitable[None]]
 
@@ -137,35 +188,53 @@ class SimklClient:
             return
         if not self._client_id_v2:
             return
-        now = datetime.now(timezone.utc).replace(tzinfo=None)
-        remaining = (self._token_expires - now).total_seconds()
-        if remaining > 86400:  # more than 1 day left
+
+        def _remaining() -> float:
+            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            return (self._token_expires - now).total_seconds()
+
+        if _remaining() > 86400:  # more than 1 day left
             return
 
-        log.info("simkl.auto_refresh", remaining_hours=round(remaining / 3600, 1))
-        new_tokens = await self.refresh_token_v2(
-            self._client_id_v2, None, self._refresh_token,
-        )
-        if not new_tokens:
-            log.warning("simkl.auto_refresh_failed")
-            return
+        async with _refresh_lock:
+            # Another client may have refreshed these tokens while we waited.
+            newer = _latest_tokens(self._refresh_token, self._access_token)
+            if newer:
+                self._access_token, self._refresh_token, self._token_expires = newer
+                log.info("simkl.auto_refresh_adopted")
+                if _remaining() > 86400:
+                    return
 
-        self._access_token = new_tokens["access_token"]
-        self._refresh_token = new_tokens.get("refresh_token", self._refresh_token)
-        expires_in = new_tokens.get("expires_in", 604800)
-        self._token_expires = (
-            datetime.now(timezone.utc) + timedelta(seconds=expires_in)
-        ).replace(tzinfo=None)
+            log.info("simkl.auto_refresh", remaining_hours=round(_remaining() / 3600, 1))
+            old_access, old_refresh = self._access_token, self._refresh_token
+            new_tokens = await self.refresh_token_v2(
+                self._client_id_v2, None, old_refresh,
+            )
+            if not new_tokens:
+                log.warning("simkl.auto_refresh_failed")
+                return
 
-        if self._on_token_refresh:
+            self._access_token = new_tokens["access_token"]
+            self._refresh_token = new_tokens.get("refresh_token", old_refresh)
+            expires_in = new_tokens.get("expires_in", 604800)
+            self._token_expires = (
+                datetime.now(timezone.utc) + timedelta(seconds=expires_in)
+            ).replace(tzinfo=None)
+
+            fresh = (self._access_token, self._refresh_token, self._token_expires)
+            for old in (old_refresh, old_access):
+                if old:
+                    _rotated[old] = fresh
+
             try:
-                await self._on_token_refresh(
-                    self._access_token, self._refresh_token, self._token_expires,
-                )
+                if self._on_token_refresh:
+                    await self._on_token_refresh(*fresh)
+                else:
+                    await _persist_default(old_access, old_refresh, *fresh)
             except Exception as e:
                 log.warning("simkl.token_refresh_callback_error", error=str(e)[:120])
 
-        log.info("simkl.auto_refresh_done", expires_in=expires_in)
+            log.info("simkl.auto_refresh_done", expires_in=expires_in)
 
     def _base_params(self) -> dict:
         # Prefer V2 client_id (matches the token's app); fall back to V1
@@ -629,7 +698,7 @@ class SimklClient:
                      movies_sample=_json.dumps(movies_sample, default=str)[:200])
         except Exception:
             pass
-        return await self._post("/sync/history", payload)
+        return await self._post("/sync/history?allow_rewatch=yes", payload)
 
     async def remove_from_history(self, items: list[dict]) -> dict:
         """Remove items from watched history."""
