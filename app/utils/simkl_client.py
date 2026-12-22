@@ -683,8 +683,12 @@ class SimklClient:
         POST /sync/watched with list of items."""
         return await self._post("/sync/watched", items)
 
-    async def add_to_history(self, items: list[dict]) -> dict:
-        """Mark items as watched. POST /sync/history."""
+    async def add_to_history(self, items: list[dict], allow_rewatch: bool = False) -> dict:
+        """Mark items as watched. POST /sync/history.
+
+        allow_rewatch is opt-in: only real playback should set it, otherwise
+        imports and audits would create duplicate rewatch sessions.
+        """
         import json as _json
         payload = self._build_sync_payload(items)
         # Log the exact payload for debugging
@@ -698,7 +702,9 @@ class SimklClient:
                      movies_sample=_json.dumps(movies_sample, default=str)[:200])
         except Exception:
             pass
-        return await self._post("/sync/history?allow_rewatch=yes", payload)
+        # Must go through params: httpx replaces any query string in the URL
+        params = {"allow_rewatch": "yes"} if allow_rewatch else None
+        return await self._post("/sync/history", payload, params=params)
 
     async def remove_from_history(self, items: list[dict]) -> dict:
         """Remove items from watched history."""
@@ -1108,10 +1114,12 @@ class SimklClient:
         body = self._build_scrobble_payload(item_payload, progress)
         return await self._post("/scrobble/pause", body)
 
-    async def scrobble_stop(self, item_payload: dict, progress: float) -> dict:
+    async def scrobble_stop(self, item_payload: dict, progress: float,
+                            allow_rewatch: bool = False) -> dict:
         """POST /scrobble/stop — end session. ≥80% marks watched."""
         body = self._build_scrobble_payload(item_payload, progress)
-        return await self._post("/scrobble/stop", body)
+        params = {"allow_rewatch": "yes"} if allow_rewatch else None
+        return await self._post("/scrobble/stop", body, params=params)
 
     async def checkin(self, item_payload: dict, message: str = "") -> dict:
         """POST /scrobble/checkin — fire-and-forget, auto-completes at runtime."""

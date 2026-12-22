@@ -667,32 +667,39 @@ async def emby_webhook(request: Request, db: AsyncSession = Depends(get_db)):
         except Exception as e:
             log.warning("webhook.backfill_failed", error=str(e)[:120])
 
-        # ── Send scrobble/stop to clear Simkl "watching" state ──────────
+        # ── Simkl scrobble/stop ─────────────────────────────────────────
         # Only for actual playback stops (not manual mark-as-played).
-        # scrobble/stop clears the "currently watching" banner on Simkl
-        # but does NOT support rewatch tracking — that requires an
-        # explicit add_to_history call with ?allow_rewatch=yes.
+        # Clears the "watching" banner and, at >=80%, records the watch or
+        # rewatch. The history write below is only a fallback.
         simkl_sync_error = ""
+        scrobble_recorded = False
         if is_play_stop and user.simkl_access_token:
             try:
                 simkl = await _get_simkl_client()
                 scrobble = await _build_scrobble_payload()
                 if scrobble:
                     progress = _calc_progress()
-                    result = await simkl.scrobble_stop(scrobble, progress=progress)
-                    action = result.get("action", "") if isinstance(result, dict) else ""
-                    if action == "scrobble":
-                        log.debug("webhook.simkl_scrobble_stop_ok", action=action)
+                    result = await simkl.scrobble_stop(
+                        scrobble, progress=progress, allow_rewatch=True)
+                    result = result if isinstance(result, dict) else {}
+                    scrobble_recorded = result.get("action") == "scrobble"
+                    log.info("webhook.simkl_scrobble_stop_response",
+                             action=result.get("action"),
+                             rewatch_status=result.get("rewatch_status"),
+                             rewatch_id=result.get("rewatch_id"),
+                             response=str(result)[:400])
+                    if scrobble_recorded:
+                        simkl_synced = True
+                        await scrobble_audit_svc.invalidate_cache(user.id)
             except Exception as e:
                 err_str = str(e)
                 if "409" not in err_str and "422" not in err_str:
                     log.warning("webhook.simkl_scrobble_stop_failed", error=err_str)
                     simkl_sync_error = err_str[:80]
 
-        # Always add to Simkl watch history (with ?allow_rewatch=yes)
-        # so rewatches create new history entries instead of being
-        # silently deduplicated by Simkl.
-        if user.simkl_access_token:
+        # Fallback history write: manual mark-as-played, or scrobble/stop did
+        # not record the watch. Rewatches only for real playback.
+        if user.simkl_access_token and not scrobble_recorded:
             try:
                 simkl = await _get_simkl_client()
 
@@ -714,7 +721,11 @@ async def emby_webhook(request: Request, db: AsyncSession = Depends(get_db)):
                             "ids": simkl_ids,
                             "watched_at": watched_at,
                         }
-                        await simkl.add_to_history([history_item])
+                        history_result = await simkl.add_to_history(
+                            [history_item], allow_rewatch=is_play_stop)
+                        log.info("webhook.simkl_history_response",
+                                 response=str(history_result)[:600])
+                        simkl_sync_error = ""
                         simkl_synced = True
                         log.info("webhook.simkl_history_synced",
                                  type="movie", ids=simkl_ids, user=user.id)
@@ -741,7 +752,11 @@ async def emby_webhook(request: Request, db: AsyncSession = Depends(get_db)):
                                 "episodes": [episode],
                             }],
                         }
-                        await simkl.add_to_history([show_item])
+                        history_result = await simkl.add_to_history(
+                            [show_item], allow_rewatch=is_play_stop)
+                        log.info("webhook.simkl_history_response",
+                                 response=str(history_result)[:600])
+                        simkl_sync_error = ""
                         simkl_synced = True
                         log.info("webhook.simkl_history_synced",
                                  type="episode", ids=series_ids or simkl_ids,
