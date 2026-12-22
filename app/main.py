@@ -221,20 +221,6 @@ async def lifespan(app: FastAPI):
     await init_db()
     log.info("suite.db_ready")
 
-    # One-time: update alembic_version after migration squash
-    try:
-        async with async_session() as db:
-            result = await db.execute(sa_text("SELECT version_num FROM alembic_version LIMIT 1"))
-            row = result.first()
-            if row and row[0] not in ("001_initial", "002_rewatch", "003_watch_history", "004_watch_history_genres", "005_watch_history_progress", "006_dedup_watch_history", "007_simkl", "008_user_rating", "009_episode_ratings", "010_watchlist_items", "011_dismissed_issues", "012_watch_history_null_dedup", "013_job_runs", "014_simkl_v2_auth", "015_simkl_v2_consolidate"):
-                # Pre-squash revision — jump to current head
-                await db.execute(sa_text("UPDATE alembic_version SET version_num = '007_simkl'"))
-                await db.commit()
-                log.info("suite.alembic_version_updated", old=row[0], new="007_simkl")
-            # Let Alembic CMD run any pending upgrades (001→002→003→004→005)
-    except Exception as e:
-        log.warning("suite.alembic_version_check_skipped", error=str(e))
-
     # Load schedule overrides from DB (overwrite config defaults)
     await _load_schedule_overrides()
 
