@@ -22,6 +22,8 @@ from app.security.auth import get_current_user, require_user_ownership
 from app.middleware.rate_limit import LIMITS, limiter
 from app.api.route_helpers import _validate_item_key
 from app.services.watch_stats.service import WatchStatsService
+from app.services.watch_stats.overview import get_overview
+from app.services.watch_stats.lists import get_lists
 
 log = structlog.get_logger()
 
@@ -79,6 +81,30 @@ async def get_watch_stats(
     if not user:
         raise HTTPException(404, "User not found")
     return await watch_stats_svc.get_stats(user)
+
+
+@router.get("/api/stats/{user_id}/overview")
+async def get_stats_overview(
+    user_id: int,
+    db: AsyncSession = Depends(get_db),
+):
+    """Data for the Stats page overview tab."""
+    user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if not user:
+        raise HTTPException(404, "User not found")
+    return await get_overview(user)
+
+
+@router.get("/api/stats/{user_id}/lists")
+async def get_stats_lists(
+    user_id: int,
+    db: AsyncSession = Depends(get_db),
+):
+    """Stats sections built from Simkl lists and MDBList metadata."""
+    user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if not user:
+        raise HTTPException(404, "User not found")
+    return await get_lists(user)
 
 
 @router.get("/stats", response_class=HTMLResponse)

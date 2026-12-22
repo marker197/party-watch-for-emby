@@ -80,6 +80,7 @@ class RatingBiasDetectorService:
 
             # Enrich community ratings from MDBList cache/API
             await self._enrich_community_ratings(ratings, ratings_rows)
+            await self._save_community_scores(user.id, ratings, ratings_rows)
 
             # 2. Compute overall stats
             overall_stats = self._compute_overall_stats(ratings)
@@ -190,6 +191,19 @@ class RatingBiasDetectorService:
             "simkl_rating": rating.simkl_rating or 0,
             "item_type": rating.item_type or "movie",
         }
+
+    async def _save_community_scores(self, user_id: int, ratings: list[dict], db_rows: list) -> None:
+        """Keep scores for the Stats page (the MDBList cache only lasts 24h)."""
+        from app.utils.redis_cache import get_redis
+        scores = {row.imdb_id: rd["simkl_rating"] for rd, row in zip(ratings, db_rows)
+                  if rd.get("simkl_rating") and row.imdb_id}
+        try:
+            r = await get_redis()
+            if scores:
+                await r.hset("community_scores", mapping=scores)
+            await r.delete(f"watch_stats_overview_v4:{user_id}")
+        except Exception as e:
+            log.warning("bias_detector.save_scores_failed", error=str(e)[:120])
 
     async def _enrich_community_ratings(self, ratings: list[dict], db_rows: list) -> None:
         """Populate simkl_rating from MDBList cache/API for items missing it.

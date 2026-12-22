@@ -240,6 +240,8 @@
 <script src="/static/js/csrf.js"></script>
 <script src="/static/js/user-select.js"></script>
 <link rel="stylesheet" href="/static/css/sidebar.css">
+<link rel="stylesheet" href="/static/css/stats-overview.css">
+<script src="/static/js/stats-overview.js"></script>
 </head>
 <body>
 <script>if(localStorage.getItem('suite-theme')==='light')document.body.classList.add('light-mode');</script>
@@ -303,72 +305,7 @@
     <div id="statsLoading" class="loading">Select a user to load stats…</div>
 
     <div id="statsContent" style="display:none;">
-      <!-- Summary cards -->
-      <div class="stats-grid" id="summaryCards"></div>
-
-      <!-- Fun stats banner -->
-      <div id="funStatsPanel" class="chart-card" style="margin-bottom:20px;"></div>
-
-      <!-- Charts -->
-      <div class="chart-row">
-        <div class="chart-card">
-          <h3>📅 Daily Watch Time (Last 30 Days)</h3>
-          <canvas id="dailyChart"></canvas>
-        </div>
-        <div class="chart-card">
-          <h3>🎭 Top Genres</h3>
-          <canvas id="genreChart"></canvas>
-        </div>
-      </div>
-
-      <div class="chart-row">
-        <div class="chart-card">
-          <h3>🕐 Peak Watching Hours</h3>
-          <canvas id="peakChart"></canvas>
-        </div>
-        <div class="chart-card">
-          <h3>🎬 Movies vs TV</h3>
-          <canvas id="splitChart"></canvas>
-        </div>
-      </div>
-
-      <!-- Ranked lists -->
-      <div class="chart-row">
-        <div class="chart-card" id="topShowsPanel">
-          <h3>📺 Most Watched Shows</h3>
-          <div id="topShowsList"></div>
-        </div>
-        <div class="chart-card" id="topNetworksPanel">
-          <h3>📡 Top Networks</h3>
-          <div id="topNetworksList"></div>
-        </div>
-      </div>
-
-      <div class="chart-row">
-        <div class="chart-card" id="topActorsPanel">
-          <h3>🎭 Favourite Actors</h3>
-          <div id="topActorsList"></div>
-        </div>
-        <div class="chart-card" id="topDirectorsPanel">
-          <h3>🎬 Top Directors</h3>
-          <div id="topDirectorsList"></div>
-        </div>
-      </div>
-
-      <div class="chart-row">
-        <div class="chart-card" id="topStudiosPanel">
-          <h3>🏢 Top Studios</h3>
-          <div id="topStudiosList"></div>
-        </div>
-        <div class="chart-card">
-          <h3>📆 Watch Day Breakdown</h3>
-          <canvas id="dayOfWeekChart"></canvas>
-        </div>
-      </div>
-
-      <!-- Most Rewatched -->
-      <div id="rewatchedPanel" class="chart-card" style="margin-bottom:20px;"></div>
-
+      <div id="ov"></div>
     </div>
   </div>
 
@@ -475,7 +412,7 @@ async function loadStats() {
     }
     cachedStatsData = d;
     trendsRendered = false;
-    renderStats(d);
+    await loadOverview(currentUserId, d);
     // Reset trends tab so it re-renders on next visit
     document.getElementById('trendsContent').style.display = 'none';
     document.getElementById('trendsLoading').style.display = 'block';
@@ -484,183 +421,6 @@ async function loadStats() {
     document.getElementById('statsContent').style.display = 'block';
   } catch(e) {
     document.getElementById('statsLoading').textContent = 'Failed to load: ' + e.message;
-  }
-}
-
-function renderStats(d) {
-  const h = d.hours_by_period;
-  const totalItems = d.total_items || 0;
-
-  document.getElementById('summaryCards').innerHTML = `
-    <div class="stat-card"><div class="label">This Week</div><div class="value accent">${h.week}h</div></div>
-    <div class="stat-card"><div class="label">This Month</div><div class="value green">${h.month}h</div></div>
-    <div class="stat-card"><div class="label">This Year</div><div class="value blue">${h.year}h</div></div>
-    <div class="stat-card"><div class="label">All Time</div><div class="value orange">${h.all_time}h</div></div>
-    <div class="stat-card"><div class="label">Total Items</div><div class="value">${totalItems.toLocaleString()}</div></div>
-    <div class="stat-card"><div class="label">Avg Items/Day</div><div class="value">${d.avg_per_session}</div></div>
-  `;
-
-  // Daily chart
-  destroyChart('dailyChart');
-  const daily = d.recent_daily || [];
-  charts.dailyChart = new Chart(document.getElementById('dailyChart'), {
-    type: 'bar',
-    data: {
-      labels: daily.map(x => { const dt = new Date(x.date + 'T00:00:00'); return dt.toLocaleDateString([], {month:'short',day:'numeric'}); }),
-      datasets: [{
-        label: 'Hours',
-        data: daily.map(x => x.hours),
-        backgroundColor: 'rgba(88,166,255,0.6)',
-        borderRadius: 4,
-      }]
-    },
-    options: chartOpts('Hours Watched')
-  });
-
-  // Genre chart (top 10)
-  destroyChart('genreChart');
-  const genres = Object.entries(d.genre_counts || {}).slice(0, 10);
-  const genreColors = ['#7B68EE','#58A6FF','#D29922','#E05252','#D2A8FF','#9585F0','#79C0FF','#E3B341','#FF7B72','#7D8590'];
-  charts.genreChart = new Chart(document.getElementById('genreChart'), {
-    type: 'doughnut',
-    data: {
-      labels: genres.map(g => g[0]),
-      datasets: [{
-        data: genres.map(g => g[1]),
-        backgroundColor: genreColors.slice(0, genres.length),
-      }]
-    },
-    options: {
-      responsive: true,
-      plugins: {
-        legend: { position: 'right', labels: { color: '#E6EDF3', font: { size: 11 } } }
-      }
-    }
-  });
-
-  // Peak hours
-  destroyChart('peakChart');
-  const hours = d.peak_hours || new Array(24).fill(0);
-  charts.peakChart = new Chart(document.getElementById('peakChart'), {
-    type: 'bar',
-    data: {
-      labels: hours.map((_, i) => `${String(i).padStart(2,'0')}:00`),
-      datasets: [{
-        label: 'Plays',
-        data: hours,
-        backgroundColor: hours.map((v, i) => {
-          const max = Math.max(...hours);
-          const intensity = max > 0 ? v / max : 0;
-          return `rgba(0, 184, 148, ${0.2 + intensity * 0.7})`;
-        }),
-        borderRadius: 3,
-      }]
-    },
-    options: chartOpts('Plays Started')
-  });
-
-  // Type split
-  destroyChart('splitChart');
-  const split = d.type_split || {};
-  charts.splitChart = new Chart(document.getElementById('splitChart'), {
-    type: 'doughnut',
-    data: {
-      labels: ['Movies', 'Episodes'],
-      datasets: [{
-        data: [split.movies || 0, split.episodes || 0],
-        backgroundColor: ['#7B68EE', '#58A6FF'],
-      }]
-    },
-    options: {
-      responsive: true,
-      plugins: {
-        legend: { position: 'bottom', labels: { color: '#E6EDF3', font: { size: 12 } } }
-      }
-    }
-  });
-
-  // ── Fun stats ──
-  const fun = d.fun_stats || {};
-  const funItems = [];
-  if (fun.favourite_day) funItems.push({label: 'Favourite Day', value: fun.favourite_day, color: 'var(--green)'});
-  if (fun.longest_streak_days) {
-    const streakSub = [];
-    if (fun.longest_streak_start) streakSub.push(new Date(fun.longest_streak_start + 'T00:00:00').toLocaleDateString([], {month:'short',day:'numeric',year:'numeric'}));
-    if (fun.longest_streak_end) streakSub.push(new Date(fun.longest_streak_end + 'T00:00:00').toLocaleDateString([], {month:'short',day:'numeric',year:'numeric'}));
-    const streakDateRange = streakSub.length === 2 ? streakSub[0] + ' → ' + streakSub[1] : '';
-    funItems.push({label: 'Longest Streak', value: fun.longest_streak_days + ' days', color: 'var(--orange)',
-      hover: streakDateRange ? {title: 'Longest Streak', items: [streakDateRange]} : null});
-  }
-  if (fun.biggest_binge && fun.biggest_binge.count > 0) {
-    const bd = fun.biggest_binge.date ? new Date(fun.biggest_binge.date + 'T00:00:00').toLocaleDateString([], {month:'short',day:'numeric',year:'numeric'}) : '';
-    funItems.push({label: 'Biggest Binge', value: fun.biggest_binge.count + ' items', color: 'var(--red)', sub: bd,
-      hover: (fun.biggest_binge.items && fun.biggest_binge.items.length) ? {title: 'Binge Day: ' + bd, items: fun.biggest_binge.items} : null});
-  }
-  if (fun.unique_movies) funItems.push({label: 'Movies Watched', value: fun.unique_movies.toLocaleString(), color: 'var(--blue)'});
-  if (fun.unique_shows) funItems.push({label: 'Shows Watched', value: fun.unique_shows.toLocaleString(), color: 'var(--accent-light)'});
-  if (fun.longest_movie) funItems.push({label: 'Longest Movie', value: fun.longest_movie.title, color: 'var(--orange)', sub: fun.longest_movie.runtime_min + ' min'});
-  if (fun.days_tracked) funItems.push({label: 'Tracking Since', value: fun.days_tracked.toLocaleString() + ' days', color: 'var(--text-dim)'});
-
-  // Store hover data for fun stat cards
-  window._funHoverData = {};
-  document.getElementById('funStatsPanel').innerHTML = funItems.length
-    ? '<h3 style="margin-bottom:12px;">🏆 Fun Stats</h3><div class="fun-stats-grid">' +
-      funItems.map((f, idx) => {
-        const hovAttr = f.hover ? ` class="hover-trigger" onmouseenter="showHoverModal(event, 'fun_${idx}')" onmouseleave="hideHoverModal()"` : '';
-        if (f.hover) window._funHoverData['fun_' + idx] = f.hover;
-        return `<div class="fun-stat"${hovAttr}><div class="fun-label">${esc(f.label)}</div><div class="fun-value" style="color:${f.color};">${esc(f.value)}</div>${f.sub ? '<div style="font-size:0.72rem;color:var(--text-dim);margin-top:2px;">'+esc(f.sub)+'</div>' : ''}</div>`;
-      }).join('') +
-      '</div>'
-    : '';
-
-  // ── Ranked lists ──
-  renderRankedList('topShowsList', d.top_shows || [], 'title', r => r.episodes + ' eps · ' + r.hours + 'h');
-  renderRankedList('topNetworksList', d.top_networks || [], 'name', r => r.count + ' items');
-  renderRankedList('topActorsList', d.top_actors || [], 'name', r => r.count + ' films', true);
-  renderRankedList('topDirectorsList', d.top_directors || [], 'name', r => r.count + ' films', true);
-  renderRankedList('topStudiosList', d.top_studios || [], 'name', r => r.count + ' films');
-
-  // ── Day of week chart ──
-  destroyChart('dayOfWeekChart');
-  const dow = fun.day_of_week_counts || {};
-  const dowLabels = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
-  const dowData = dowLabels.map(d => dow[d] || 0);
-  charts.dayOfWeekChart = new Chart(document.getElementById('dayOfWeekChart'), {
-    type: 'bar',
-    data: {
-      labels: dowLabels.map(d => d.slice(0,3)),
-      datasets: [{
-        label: 'Items Watched',
-        data: dowData,
-        backgroundColor: dowLabels.map((_, i) => {
-          const max = Math.max(...dowData);
-          const intensity = max > 0 ? dowData[i] / max : 0;
-          return `rgba(88, 166, 255, ${0.25 + intensity * 0.65})`;
-        }),
-        borderRadius: 4,
-      }]
-    },
-    options: chartOpts('Items')
-  });
-
-  // ── Most Rewatched (movies with 2+ plays) ──
-  const rewatched = d.most_rewatched || [];
-  const rwPanel = document.getElementById('rewatchedPanel');
-  if (rewatched.length) {
-    rwPanel.innerHTML = '<h3 style="margin-bottom:12px;">🔁 Most Rewatched Movies</h3>' +
-      '<ul class="ranked-list">' + rewatched.map((r, i) => {
-        const posClass = i < 3 ? ['gold','silver','bronze'][i] : '';
-        const lastDate = r.last_watched ? new Date(r.last_watched).toLocaleDateString([], {month:'short',year:'numeric'}) : '';
-        const imdbLink = r.imdb_id ? ` <a href="https://www.imdb.com/title/${esc(r.imdb_id)}" target="_blank" style="color:var(--blue);font-size:0.72rem;text-decoration:none;">IMDb</a>` : '';
-        return `<li class="ranked-item">
-          <span class="ranked-pos ${posClass}">${i + 1}</span>
-          <span class="ranked-name">${esc(r.title)}${imdbLink}</span>
-          <span class="ranked-value">${r.plays}× <span style="color:var(--text-dim);font-weight:400;margin-left:4px;">${lastDate}</span></span>
-        </li>`;
-      }).join('') + '</ul>';
-    rwPanel.style.display = '';
-  } else {
-    rwPanel.style.display = 'none';
   }
 }
 
