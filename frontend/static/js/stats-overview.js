@@ -1,7 +1,7 @@
 /* Stats overview tab. Uses esc() and renderRankedList() from stats.html. */
 (function () {
   let data = null, base = null, lists = null, seq = 0;
-  const state = { heat: 'all', week: 'last', month: 'last', openTag: null };
+  const state = { heat: 'all', week: 'last', month: 'last', openTag: null, tagSlice: null };
   const COLORS = ['#FF6B5E', '#F5C518', '#FF9838', '#F0708A', '#5B9BFF', '#2FC6D6', '#B98AF5', '#D97FD9'];
 
   const $ = id => document.getElementById(id);
@@ -114,6 +114,23 @@
       <div class="ov-row ov-gap">${stat(done + '%', 'shows completed')}${stat(dropped + '%', 'shows dropped')}${stat(films + '%', 'time on films')}${stat(data.binge.days, 'binge days a year')}</div></div>`;
   }
 
+  function shuffleTags() {
+    if (!lists || !lists.tags.length) return;
+    const pool = lists.tags.slice();
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    state.tagSlice = pool.slice(0, 30);
+    state.openTag = null;
+  }
+
+  function visibleTags() {
+    if (!lists || !lists.tags.length) return [];
+    if (!state.tagSlice) shuffleTags();
+    return state.tagSlice;
+  }
+
   function tagPanel() {
     if (!state.openTag || !lists) return '';
     const tag = lists.tags.find(t => t.name === state.openTag);
@@ -145,6 +162,13 @@
       draw();
       window.scrollTo(0, y);
     });
+    const btn = document.getElementById('shuffleTagsBtn');
+    if (btn) btn.addEventListener('click', function () {
+      shuffleTags();
+      const y = window.scrollY;
+      draw();
+      window.scrollTo(0, y);
+    });
   }
 
   function world() {
@@ -154,7 +178,7 @@
     const country = c => { try { return region.of(c); } catch (e) { return c; } };
     const missing = lists.titles_seen - lists.titles_with_meta;
     return title('When your titles', 'came out') + `<div class="ov-card">${lists.decades.length ? bars(lists.decades.map(d => [d.decade + 's', d.count, num(d.count)])) : empty()}</div>`
-      + title('Your top', 'tags') + (lists.tags.length ? `<div class="ov-card"><div class="ov-row ov-tags-wrap">${lists.tags.map(t => `<span class="ov-tag${state.openTag === t.name ? ' active' : ''}" data-tag="${esc(t.name)}">${esc(t.name)} <span class="ov-dim">${t.count}</span></span>`).join('')}</div>${tagPanel()}</div>` : empty('MDBList returned no tags.'))
+      + title('Your top', 'tags') + (lists.tags.length ? `<div class="ov-card"><div class="ov-row ov-tags-wrap">${visibleTags().map(t => `<span class="ov-tag${state.openTag === t.name ? ' active' : ''}" data-tag="${esc(t.name)}">${esc(t.name)} <span class="ov-dim">${t.count}</span></span>`).join('')}</div><div class="ov-tag-shuffle"><button class="ov-shuffle-btn" id="shuffleTagsBtn">&#x1f500; Shuffle tags</button><span class="ov-dim">${visibleTags().length} of ${lists.tags.length} tags</span></div>${tagPanel()}</div>` : empty('MDBList returned no tags.'))
       + title('Where they were', 'made') + (lists.countries.length ? `<div class="ov-card">${bars(lists.countries.map(c => [country(c.code), c.count, num(c.count)]))}</div>` : empty('MDBList returned no countries.'))
       + (missing > 0 ? `<div class="ov-dim">No MDBList details for ${num(missing)} of ${num(lists.titles_seen)} titles.</div>` : '');
   }

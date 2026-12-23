@@ -71,5 +71,8 @@
 .ov-tag:hover{background:var(--surface-hover);border-color:var(--accent)}
 .ov-tag.active{background:var(--accent);border-color:var(--accent);color:#fff}
 .ov-tag.active .ov-dim{color:rgba(255,255,255,.7)}
+.ov-tag-shuffle{display:flex;align-items:center;gap:10px;margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
+.ov-shuffle-btn{background:var(--surface-hover);border:1px solid var(--border);border-radius:999px;padding:5px 14px;font-size:.8rem;cursor:pointer;transition:background .15s,border-color .15s}
+.ov-shuffle-btn:hover{background:var(--accent);border-color:var(--accent);color:#fff}
 .ov-tag-panel{margin-top:16px;padding-top:16px;border-top:1px solid var(--border)}
 .ov-tag-head{margin-bottom:12px;font-size:1rem}

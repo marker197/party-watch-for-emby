@@ -263,7 +263,7 @@ def compute(library: list[dict], mdb: dict, meta: dict) -> dict:
                     "movie": i["movie"],
                 })
 
-    top_tags = tags.most_common(30)
+    top_tags = tags.most_common(2000)
     return {
         "counts": counts,
         "almost": sorted(almost, key=lambda x: (x["left"], x["title"]))[:9],

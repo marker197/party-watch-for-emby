@@ -43,6 +43,15 @@
       min-height: 100vh;
     }
 
+    /* ── Full-viewport blurred backdrop ── */
+    #bgBackdrop {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      z-index: -1; background-size: cover; background-position: center;
+      filter: blur(10px) brightness(0.25); transform: scale(1.1);
+      transition: opacity 0.8s; opacity: 0;
+    }
+    #bgBackdrop.loaded { opacity: 1; }
+
     .header {
       padding: 28px 32px 20px;
       border-bottom: 1px solid var(--border);
@@ -245,6 +254,7 @@
 </head>
 <body>
 <script>if(localStorage.getItem('suite-theme')==='light')document.body.classList.add('light-mode');</script>
+<div id="bgBackdrop"></div>
 
 <div class="suite-shell">
 <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
@@ -831,6 +841,24 @@ function toggleSidebar(){
   document.getElementById('suiteSidebar').classList.toggle('open');
   document.getElementById('sidebarOverlay').classList.toggle('open');
 }
+
+/* ── Background image ── */
+(async function loadBackdrop() {
+  try {
+    var r = await fetch('/api/library/random-backdrop');
+    if (!r.ok) return;
+    var data = await r.json();
+    if (data.emby_id) {
+      var bg = document.getElementById('bgBackdrop');
+      var img = new Image();
+      img.onload = function() {
+        bg.style.backgroundImage = 'url(/api/emby/image/' + data.emby_id + '/Backdrop?maxWidth=1920)';
+        bg.classList.add('loaded');
+      };
+      img.src = '/api/emby/image/' + data.emby_id + '/Backdrop?maxWidth=1920';
+    }
+  } catch (e) { /* silent */ }
+})();
 </script>
 </body>
 </html>
