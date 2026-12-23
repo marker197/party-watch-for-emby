@@ -81,11 +81,21 @@
   .progress-bar { height: 6px; background: var(--surface-hover); border-radius: 3px; overflow: hidden; margin-bottom: 4px; }
   .progress-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--blue)); border-radius: 3px; transition: width 0.3s; }
   a { color: inherit; text-decoration: none; }
+
+  /* ── Full-viewport blurred backdrop ── */
+  #bgBackdrop {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    z-index: -1; background-size: cover; background-position: center;
+    filter: blur(10px) brightness(0.25); transform: scale(1.1);
+    transition: opacity 0.8s; opacity: 0;
+  }
+  #bgBackdrop.loaded { opacity: 1; }
 </style>
 <script src="/static/js/csrf.js"></script>
 <link rel="stylesheet" href="/static/css/sidebar.css">
 </head>
 <body>
+<div id="bgBackdrop"></div>
 <div class="suite-shell">
 <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
 <button class="mobile-menu-btn" id="mobileMenuBtn" onclick="toggleSidebar()">☰</button>
@@ -380,6 +390,9 @@ function renderResults(data) {
   html += '<div><div class="person-name">' + esc(p.name) + '</div>';
   html += '<div class="person-dept">' + esc(p.known_for || '') + '</div></div></div>';
 
+  // Set page backdrop
+  loadBackdrop(data);
+
   var watchedCount = data.watched || 0;
   var watchlistedCount = (data.works || []).filter(function(w) { return w.on_watchlist; }).length;
   html += '<div class="stats-row">';
@@ -475,6 +488,26 @@ function renderGrid() {
 }
 
 function esc(s) { if (!s && s !== 0) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+function loadBackdrop(data) {
+  var bg = document.getElementById('bgBackdrop');
+  if (!bg) return;
+  var url = '';
+  if (data.backdrop_emby_id) {
+    // Prefer Emby backdrop from an in-library item
+    url = '/api/emby/image/' + data.backdrop_emby_id + '/Backdrop?maxWidth=1920';
+  } else if (data.backdrop_tmdb_path) {
+    // Fall back to TMDB backdrop from most popular work
+    url = TMDB_IMG + 'w1280' + data.backdrop_tmdb_path;
+  }
+  if (!url) return;
+  var img = new Image();
+  img.onload = function() {
+    bg.style.backgroundImage = 'url(' + url + ')';
+    bg.classList.add('loaded');
+  };
+  img.src = url;
+}
 
 /* Watchlist sync — once per page load, throttled to 30 min */
 var _wlSynced = false;

@@ -89,7 +89,7 @@ class LibraryCache:
                 while True:
                     items = await emby_client.get_library_items(
                         item_type_query, skip=skip, limit=page_size,
-                        fields=["ProviderIds", "ProductionYear"],
+                        fields=["ProviderIds", "ProductionYear", "UserData"],
                         user_id=user_id,
                     )
                     if not items:
@@ -145,6 +145,8 @@ class LibraryCache:
             title = item.get("Name", "")
             provider_ids = item.get("ProviderIds", {})
             year = item.get("ProductionYear")
+            user_data = item.get("UserData", {})
+            played = bool(user_data.get("Played", False))
 
             if not emby_id:
                 return
@@ -155,6 +157,7 @@ class LibraryCache:
                 "type": item_type,
                 "provider_ids": provider_ids,
                 "year": year,
+                "played": played,
             })
 
             # Cache by each provider ID

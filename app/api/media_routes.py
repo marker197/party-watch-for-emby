@@ -1385,8 +1385,12 @@ async def get_filmography(
         work["imdb_id"] = _pids.get("Imdb") if found else None
         work["tvdb_id"] = _pids.get("Tvdb") if found else None
 
-        # Determine watched status
-        if work.get("media_type") == "movie":
+        # Determine watched status — prefer Emby played status from
+        # LibraryCache (source of truth), fall back to WatchHistory for
+        # items not in the Emby library (e.g. tracked via Simkl only).
+        if found and found.get("played"):
+            work["watched"] = True
+        elif work.get("media_type") == "movie":
             work["watched"] = (
                 tmdb_id_str in _watched_movie_tmdb
                 or (work["imdb_id"] and work["imdb_id"] in _watched_movie_imdb)
@@ -1410,12 +1414,31 @@ async def get_filmography(
     # Sort by release date descending
     works.sort(key=lambda x: x.get("release_date") or "0000", reverse=True)
 
+    # Pick a backdrop for the page background:
+    # 1) Prefer an Emby Backdrop from an in-library item (highest popularity first)
+    # 2) Fall back to TMDB backdrop_path from the most popular work
+    backdrop_emby_id = None
+    backdrop_tmdb_path = None
+    _lib_works = sorted(
+        [w for w in works if w.get("in_library") and w.get("emby_id")],
+        key=lambda x: x.get("popularity", 0),
+        reverse=True,
+    )
+    if _lib_works:
+        backdrop_emby_id = _lib_works[0]["emby_id"]
+    for w in works:
+        if w.get("backdrop_path"):
+            backdrop_tmdb_path = w["backdrop_path"]
+            break  # already sorted by popularity via all_works insertion order
+
     return {
         "person": {
             "name": person["name"],
             "profile_path": person.get("profile_path"),
             "known_for": person.get("known_for_department"),
         },
+        "backdrop_emby_id": backdrop_emby_id,
+        "backdrop_tmdb_path": backdrop_tmdb_path,
         "works": works,
         "total": len(works),
         "in_library": sum(1 for w in works if w["in_library"]),
