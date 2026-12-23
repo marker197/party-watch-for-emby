@@ -17,7 +17,7 @@ import structlog
 from sqlalchemy import select
 
 from app.models.schema import User, WatchHistory
-from app.services.watch_stats.overview import _emby_series, build_plays
+from app.services.watch_stats.overview import _emby_movies, _emby_series, build_plays
 from app.utils.database import async_session
 from app.utils.mdblist_client import MDBListClient
 from app.utils.redis_cache import get_redis
@@ -243,6 +243,7 @@ def compute(library: list[dict], mdb: dict, meta: dict) -> dict:
     decades: Counter = Counter()
     countries: Counter = Counter()
     tags: Counter = Counter()
+    tag_titles: dict[str, list] = {}
     with_meta = 0
     for i in seen:
         m = meta.get(_meta_key(i) or "") or {}
@@ -255,14 +256,21 @@ def compute(library: list[dict], mdb: dict, meta: dict) -> dict:
             countries[m["country"]] += 1
         for w in set(m.get("keywords") or []):
             if not NOISE.search(w.lower()):
-                tags[w.replace("-", " ")] += 1
+                clean = w.replace("-", " ")
+                tags[clean] += 1
+                tag_titles.setdefault(clean, []).append({
+                    "title": i["title"], "year": i["year"],
+                    "movie": i["movie"],
+                })
 
+    top_tags = tags.most_common(30)
     return {
         "counts": counts,
         "almost": sorted(almost, key=lambda x: (x["left"], x["title"]))[:9],
         "decades": [{"decade": d, "count": c} for d, c in sorted(decades.items())],
         "countries": [{"code": k, "count": c} for k, c in countries.most_common(8)],
-        "tags": [{"name": k, "count": c} for k, c in tags.most_common(30)],
+        "tags": [{"name": k, "count": c, "titles": tag_titles.get(k, [])}
+                 for k, c in top_tags],
         "titles_seen": len(seen),
         "titles_with_meta": with_meta,
     }
@@ -296,7 +304,16 @@ async def get_lists(user: User) -> dict:
     result["anime_mins"] = sum(p["mins"] for p in plays if p["name"].lower() in anime)
     result["anime_episodes"] = len({p["key"] for p in plays if p["name"].lower() in anime})
 
-    series = await _emby_series(user) if result["almost"] else {}
+    # Emby IDs for posters: almost-caught-up and tag titles
+    series = await _emby_series(user)
+    movies = await _emby_movies(user)
     for a in result["almost"]:
         a["emby_id"] = series.get(a["title"].lower(), {}).get("id")
+    for tag in result["tags"]:
+        for t in tag["titles"]:
+            name = t["title"].lower()
+            if t["movie"]:
+                t["emby_id"] = movies.get(f"{name} ({t['year']})" if t.get("year") else name) or movies.get(name)
+            else:
+                t["emby_id"] = series.get(name, {}).get("id")
     return result

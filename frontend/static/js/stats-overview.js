@@ -1,7 +1,7 @@
 /* Stats overview tab. Uses esc() and renderRankedList() from stats.html. */
 (function () {
   let data = null, base = null, lists = null, seq = 0;
-  const state = { heat: 'all', week: 'last', month: 'last' };
+  const state = { heat: 'all', week: 'last', month: 'last', openTag: null };
   const COLORS = ['#FF6B5E', '#F5C518', '#FF9838', '#F0708A', '#5B9BFF', '#2FC6D6', '#B98AF5', '#D97FD9'];
 
   const $ = id => document.getElementById(id);
@@ -114,6 +114,39 @@
       <div class="ov-row ov-gap">${stat(done + '%', 'shows completed')}${stat(dropped + '%', 'shows dropped')}${stat(films + '%', 'time on films')}${stat(data.binge.days, 'binge days a year')}</div></div>`;
   }
 
+  function tagPanel() {
+    if (!state.openTag || !lists) return '';
+    const tag = lists.tags.find(t => t.name === state.openTag);
+    if (!tag || !tag.titles) return '';
+    // Deduplicate by lowercase title (same title can appear from different meta entries)
+    const seen = new Set();
+    const unique = tag.titles.filter(t => {
+      const k = t.title.toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    const items = unique.map(t => {
+      const p = poster(t.emby_id, 'sm');
+      return `<div class="ov-item">${p}<div><b>${esc(t.title)}</b>${t.year ? `<div class="ov-dim">${t.year}${t.movie ? ' · Movie' : ' · Series'}</div>` : ''}</div></div>`;
+    });
+    return `<div class="ov-tag-panel"><div class="ov-tag-head"><b>${esc(state.openTag)}</b> <span class="ov-dim">${unique.length} title${unique.length !== 1 ? 's' : ''}</span></div><div class="ov-grid">${items.join('')}</div></div>`;
+  }
+
+  function bindTagClicks() {
+    const wrap = document.querySelector('.ov-tags-wrap');
+    if (!wrap) return;
+    wrap.addEventListener('click', function (e) {
+      const tag = e.target.closest('.ov-tag');
+      if (!tag) return;
+      const name = tag.dataset.tag;
+      state.openTag = state.openTag === name ? null : name;
+      const y = window.scrollY;
+      draw();
+      window.scrollTo(0, y);
+    });
+  }
+
   function world() {
     if (!lists) return title('Release years, tags and', 'countries') + listsNote();
     if (lists.error) return '';
@@ -121,7 +154,7 @@
     const country = c => { try { return region.of(c); } catch (e) { return c; } };
     const missing = lists.titles_seen - lists.titles_with_meta;
     return title('When your titles', 'came out') + `<div class="ov-card">${lists.decades.length ? bars(lists.decades.map(d => [d.decade + 's', d.count, num(d.count)])) : empty()}</div>`
-      + title('Your top', 'tags') + (lists.tags.length ? `<div class="ov-card ov-row">${lists.tags.map(t => `<span class="ov-tag">${esc(t.name)} <span class="ov-dim">${t.count}</span></span>`).join('')}</div>` : empty('MDBList returned no tags.'))
+      + title('Your top', 'tags') + (lists.tags.length ? `<div class="ov-card"><div class="ov-row ov-tags-wrap">${lists.tags.map(t => `<span class="ov-tag${state.openTag === t.name ? ' active' : ''}" data-tag="${esc(t.name)}">${esc(t.name)} <span class="ov-dim">${t.count}</span></span>`).join('')}</div>${tagPanel()}</div>` : empty('MDBList returned no tags.'))
       + title('Where they were', 'made') + (lists.countries.length ? `<div class="ov-card">${bars(lists.countries.map(c => [country(c.code), c.count, num(c.count)]))}</div>` : empty('MDBList returned no countries.'))
       + (missing > 0 ? `<div class="ov-dim">No MDBList details for ${num(missing)} of ${num(lists.titles_seen)} titles.</div>` : '');
   }
@@ -229,6 +262,7 @@
     requestAnimationFrame(() => { scroll.scrollLeft = scroll.scrollWidth; }); // newest weeks first on narrow screens
     renderRankedList('ovActors', base.top_actors || [], 'name', a => a.count + ' films', true);
     renderRankedList('ovStudios', base.top_studios || [], 'name', s => s.count + ' films');
+    bindTagClicks();
   }
 
   window.ovSet = function (group, value) {
