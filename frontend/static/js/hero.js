@@ -56,9 +56,16 @@
       `<button type="button" class="sx-pill${v === active ? ' on' : ''}" data-pill="${esc(v)}">${esc(l)}</button>`).join('')}</div>`;
   }
 
+  /* Emby artwork, falling back to a TMDB poster, falling back to an empty box. */
+  function img(id, poster, width) {
+    const first = emby(id, 'Primary', width) || poster;
+    if (!first) return '';
+    const alt = poster && first !== poster ? ` data-alt="${esc(poster)}"` : '';
+    return `<img src="${esc(first)}"${alt} alt="" loading="lazy" onerror="if(this.dataset.alt){this.src=this.dataset.alt;delete this.dataset.alt}else this.remove()">`;
+  }
+
   function tile(o) {
-    const src = o.src || emby(o.id, 'Primary', 300);
-    const inner = `<div class="sx-art">${src ? `<img src="${esc(src)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
+    const inner = `<div class="sx-art">${img(o.id, o.poster, 300)}
       ${o.flag ? `<span class="sx-flag">${esc(o.flag)}</span>` : ''}</div>
       <div class="sx-title" title="${esc(o.title)}">${esc(o.title)}</div>${o.sub ? `<div class="sx-dim">${esc(o.sub)}</div>` : ''}${o.extra || ''}`;
     return o.href ? `<a class="sx-tile" href="${esc(o.href)}">${inner}</a>` : `<div class="sx-tile">${inner}</div>`;
@@ -81,5 +88,5 @@
 
   const tz = () => new Date().getTimezoneOffset();
 
-  window.Hero = { esc, num, emby, backdrops, json, card, badges, art, pills, tile, itemLink, watchUser, tz };
+  window.Hero = { esc, num, emby, backdrops, json, card, badges, art, pills, img, tile, itemLink, watchUser, tz };
 })();

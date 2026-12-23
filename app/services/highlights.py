@@ -10,12 +10,14 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
+import httpx
 import structlog
 from sqlalchemy import select
 
 from app.models.schema import QueueItem, WatchHistory
 from app.services.watch_stats.overview import _longest_streak, build_plays
 from app.utils.library_cache import LibraryCache
+from app.utils.redis_cache import get_redis
 
 log = structlog.get_logger()
 
@@ -32,25 +34,133 @@ async def history_rows(db, user_id: int, tz_minutes: int = 0) -> list:
         select(WatchHistory).where(WatchHistory.user_id == user_id)
     )).scalars().all()
     shift = timedelta(minutes=tz_minutes)
-    return [SimpleNamespace(
+    return await name_rows([SimpleNamespace(
         item_type=r.item_type, title=r.title, series_name=r.series_name,
         season_number=r.season_number, episode_number=r.episode_number,
         watched_at=r.watched_at - shift, runtime_minutes=r.runtime_minutes,
         genres=r.genres, emby_id=r.emby_id, imdb_id=r.imdb_id,
-        tmdb_id=r.tmdb_id, source=r.source,
-    ) for r in rows]
+        tmdb_id=r.tmdb_id, tvdb_id=r.tvdb_id, source=r.source,
+    ) for r in rows])
 
 
-async def art_id(name: str, is_tv: bool, fallback: str | None = None) -> str | None:
-    """Emby id to use for artwork. Series art beats an episode still."""
-    if is_tv and name:
-        item = await LibraryCache.find_by_title(name)
-        if item and item.get("emby_id"):
-            return item["emby_id"]
-    return fallback
+async def library_item(tv: bool, name: str, ids: tuple) -> dict | None:
+    """The movie or series in the library matching a title or its provider IDs.
+
+    Imported history often has IDs but no Emby ID, and movies are not indexed
+    by title alone, so IDs are needed to find them.
+    """
+    want = "series" if tv else "movie"
+    if tv and name:
+        hit = await LibraryCache.find_by_title(name)
+        if hit and str(hit.get("type", "")).lower() == want:
+            return hit
+    for kind, value in zip(("Imdb", "Tvdb", "Tmdb"), ids):
+        if value:
+            hit = await LibraryCache.find_by_provider_id(kind, str(value))
+            # TMDB numbers are reused between movies and shows
+            if hit and str(hit.get("type", "")).lower() == want:
+                return hit
+    return None
 
 
-async def art_pool(plays: list[dict], limit: int = 8) -> list[str]:
+def _named(value) -> str:
+    value = (value or "").strip()
+    return "" if value.lower() == "unknown" else value
+
+
+async def name_rows(rows: list) -> list:
+    """Give untitled rows their library title where their IDs identify them.
+
+    Rows that stay untitled still count as plays; they are only left out where
+    a title has to be shown.
+    """
+    seen: dict = {}
+    for r in rows:
+        tv = r.item_type == "episode"
+        if _named(r.series_name if tv else r.title) or (tv and _named(r.title)):
+            continue
+        key = (tv, r.imdb_id, r.tvdb_id, r.tmdb_id)
+        if key not in seen:
+            hit = await library_item(tv, "", key[1:]) if any(key[1:]) else None
+            seen[key] = (hit or {}).get("title") or ""
+        if seen[key]:
+            if tv:
+                r.series_name = seen[key]
+            else:
+                r.title = seen[key]
+    return rows
+
+
+def title_refs(rows: list) -> dict:
+    """For each title: the IDs and Emby ID its history rows carry."""
+    refs: dict = {}
+    for r in rows:
+        tv = r.item_type == "episode"
+        name = (r.series_name or r.title) if tv else r.title
+        ref = refs.setdefault((tv, (name or "").lower()), {"ids": [], "emby_id": None})
+        ids = (r.imdb_id, r.tvdb_id, r.tmdb_id, r.source)
+        if any(ids[:3]) and ids not in ref["ids"] and len(ref["ids"]) < 6:
+            ref["ids"].append(ids)
+        ref["emby_id"] = ref["emby_id"] or r.emby_id
+    return refs
+
+
+async def _tmdb_poster(tv: bool, ids: list) -> str | None:
+    """A TMDB poster for something that is not in the library (kept 30 days)."""
+    from app.utils.tmdb_client import TMDB_BASE, _get_api_key
+
+    api_key = await _get_api_key()
+    if not api_key:
+        return None
+    r = await get_redis()
+    for imdb, _tvdb, tmdb, source in ids[:3]:
+        # An Emby-imported episode carries the episode's TMDB ID, not the show's
+        if tv and source == "backfill_emby":
+            tmdb = None
+        if not imdb and not tmdb:
+            continue
+        key = f"highlights:poster:{'tv' if tv else 'movie'}:{imdb or tmdb}"
+        path = await r.get(key)
+        if path is None:
+            kind = "tv" if tv else "movie"
+            try:
+                async with httpx.AsyncClient(timeout=8) as client:
+                    async def fetch(url, **params):
+                        res = await client.get(f"{TMDB_BASE}{url}", params={"api_key": api_key, **params})
+                        res.raise_for_status()
+                        return res.json()
+
+                    if imdb:
+                        found = await fetch(f"/find/{imdb}", external_source="imdb_id")
+                        hits = found.get(f"{kind}_results") or []
+                        episode = found.get("tv_episode_results") or []
+                        if tv and not hits and episode:
+                            hits = [await fetch(f"/tv/{int(episode[0]['show_id'])}")]
+                        data = hits[0] if hits else {}
+                    else:
+                        data = await fetch(f"/{kind}/{int(tmdb)}")
+            except Exception as e:
+                log.debug("highlights.poster_failed", error=type(e).__name__)
+                continue
+            path = data.get("poster_path") or ""
+            await r.setex(key, 30 * 86400, path)
+        if path:
+            return f"/api/tmdb/image/w300{path}"
+    return None
+
+
+async def find_art(tv: bool, name: str, refs: dict, remote: bool = False) -> tuple:
+    """(Emby id, fallback poster URL) for a title. Series art beats an episode still."""
+    ref = refs.get((tv, (name or "").lower())) or {"ids": [], "emby_id": None}
+    for ids in ref["ids"] or [(None, None, None, None)]:
+        hit = await library_item(tv, name, ids[:3])
+        if hit and hit.get("emby_id"):
+            return hit["emby_id"], None
+    poster = await _tmdb_poster(tv, ref["ids"]) if remote else None
+    return ref["emby_id"], poster
+
+
+async def art_pool(plays: list[dict], refs: dict, limit: int = 8) -> list[str]:
     """Distinct artwork ids for the most recent titles."""
     out: list[str] = []
     seen: set = set()
@@ -59,7 +169,7 @@ async def art_pool(plays: list[dict], limit: int = 8) -> list[str]:
         if k in seen:
             continue
         seen.add(k)
-        eid = await art_id(p["name"], p["tv"], p["emby_id"])
+        eid, _ = await find_art(p["tv"], p["name"], refs)
         if eid:
             out.append(eid)
         if len(out) >= limit or len(seen) >= 30:
@@ -148,6 +258,7 @@ def on_this_day(plays: list[dict], today: date) -> dict | None:
 async def history_highlights(db, user_id: int, today: date, tz_minutes: int) -> dict:
     rows = await history_rows(db, user_id, tz_minutes)
     plays = build_plays(rows)
+    refs = title_refs(rows)
     starts = {
         "today": today,
         "week": today - timedelta(days=today.weekday()),
@@ -163,11 +274,11 @@ async def history_highlights(db, user_id: int, today: date, tz_minutes: int) -> 
             "shows": len({p["name"] for p in sel if p["tv"]}),
             "mins": sum(p["mins"] for p in sel),
             "badges": time_badges(sel_rows, sel),
-            "art": await art_pool(sel),
+            "art": await art_pool(sel, refs),
         }
 
     current, longest = streaks([p["day"] for p in plays], today)
-    otd = on_this_day(plays, today)
+    otd = on_this_day([p for p in plays if _named(p["name"])], today)
     if otd:
         items: dict = {}
         for p in otd["plays"]:
@@ -176,7 +287,7 @@ async def history_highlights(db, user_id: int, today: date, tz_minutes: int) -> 
             entry["count"] += 1
         top = list(items.values())[:6]
         for entry in top:
-            entry["emby_id"] = await art_id(entry["title"], entry["tv"], entry["emby_id"])
+            entry["emby_id"], entry["poster"] = await find_art(entry["tv"], entry["title"], refs, remote=True)
         otd = {"date": otd["date"].isoformat(), "years": otd["years"], "exact": otd["exact"],
                "items": top, "more": max(0, len(items) - len(top))}
 
@@ -186,7 +297,7 @@ async def history_highlights(db, user_id: int, today: date, tz_minutes: int) -> 
         "longest_streak": longest,
         "milestones": milestones(plays, today),
         "on_this_day": otd,
-        "fallback_art": await art_pool(plays),
+        "fallback_art": await art_pool(plays, refs),
     }
 
 
@@ -194,6 +305,8 @@ def rewatch_figures(plays: list[dict]) -> dict:
     """Rewatch totals. A repeat is the same movie or episode on a later day."""
     seen: set = set()
     repeats: list[dict] = []
+    plays = [p for p in plays
+             if _named(p["name"]) and (not p["tv"] or p["key"][1][2] is not None)]
     for p in sorted(plays, key=lambda x: x["day"]):
         if p["key"] in seen:
             repeats.append(p)
@@ -226,12 +339,14 @@ def rewatch_figures(plays: list[dict]) -> dict:
 
 
 async def rewatch_highlights(db, user_id: int) -> dict:
-    plays = build_plays(await history_rows(db, user_id))
+    rows = await history_rows(db, user_id)
+    plays = build_plays(rows)
+    refs = title_refs(rows)
     out = rewatch_figures(plays)
     champ = out["champion"]
     if champ:
-        champ["emby_id"] = await art_id(champ["title"], champ["tv"], champ["emby_id"])
-    out["fallback_art"] = await art_pool(plays)
+        champ["emby_id"], _ = await find_art(champ["tv"], champ["title"], refs)
+    out["fallback_art"] = await art_pool(plays, refs)
     return out
 
 

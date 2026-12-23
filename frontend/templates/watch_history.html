@@ -121,14 +121,16 @@
       flex-shrink: 0;
     }
 
-    /* ── Content panel ── */
+    /* ── Content panel: same card style and width as the cards above it ── */
     .content-panel {
-      max-width: 1200px; margin: 0 auto; padding: 28px 32px;
-      background: rgba(18,20,28,0.55); min-height: calc(100vh - 180px);
-      border-radius: 0 0 12px 12px;
+      width: calc(100% - 64px); max-width: 1136px; margin: 12px auto 60px; padding: 20px;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px;
     }
 
     .date-group { margin-bottom: 32px; }
+    #timeline .date-group:last-child { margin-bottom: 0; }
+    .content-panel #pagination:empty { display: none; }
     .date-label {
       font-size: 0.88rem; font-weight: 600; color: var(--text-dim);
       margin-bottom: 14px; padding-bottom: 8px;
@@ -1724,8 +1726,8 @@ function toggleSidebar(){
   document.getElementById('sidebarOverlay').classList.toggle('open');
 }
 </script>
-<script src="/static/js/hero.js?v=132"></script>
-<script src="/static/js/history-extras.js?v=132"></script>
+<script src="/static/js/hero.js?v=132b"></script>
+<script src="/static/js/history-extras.js?v=132b"></script>
 <script src="/static/js/nav-ribbon.js?v=132"></script>
 </body>
 </html>

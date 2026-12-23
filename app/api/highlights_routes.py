@@ -64,7 +64,7 @@ async def history(user_id: int, tz: int = TZ, db: AsyncSession = Depends(get_db)
                   current_user: User = Depends(get_current_user)):
     await _user(db, current_user, user_id)
     today = _today(tz)
-    return await _cached(f"highlights:history:{user_id}:{tz}:{today}", 120,
+    return await _cached(f"highlights:history:v2:{user_id}:{tz}:{today}", 120,
                          lambda: highlights.history_highlights(db, user_id, today, tz))
 
 
@@ -72,7 +72,7 @@ async def history(user_id: int, tz: int = TZ, db: AsyncSession = Depends(get_db)
 async def rewatch(user_id: int, db: AsyncSession = Depends(get_db),
                   current_user: User = Depends(get_current_user)):
     await _user(db, current_user, user_id)
-    return await _cached(f"highlights:rewatch:{user_id}", 600,
+    return await _cached(f"highlights:rewatch:v2:{user_id}", 600,
                          lambda: highlights.rewatch_highlights(db, user_id))
 
 
@@ -229,7 +229,6 @@ async def discussions(user_id: int, db: AsyncSession = Depends(get_db),
     """
     from app.api.mdblist_routes import _discussion_candidates, _is_404
     from app.api.route_helpers import _get_mdblist_key
-    from app.models.schema import WatchHistory
     from app.utils.mdblist_client import MDBListClient
 
     user = await _user(db, current_user, user_id)
@@ -238,15 +237,14 @@ async def discussions(user_id: int, db: AsyncSession = Depends(get_db),
         return {"items": [], "message": "Add an MDBList API key in Settings to see discussions."}
 
     async def build():
-        rows = (await db.execute(
-            select(WatchHistory).where(WatchHistory.user_id == user_id)
-            .order_by(WatchHistory.watched_at.desc()).limit(300)
-        )).scalars().all()
+        rows = sorted(await highlights.history_rows(db, user_id),
+                      key=lambda x: x.watched_at, reverse=True)
+        refs = highlights.title_refs(rows)
         titles: dict = {}
         for row in rows:
             tv = row.item_type == "episode"
-            name = (row.series_name if tv else row.title) or ""
-            if name and (tv, name) not in titles:
+            name = (row.series_name or row.title) if tv else row.title
+            if name and name.lower() != "unknown" and (tv, name) not in titles:
                 titles[(tv, name)] = row
             if len(titles) >= 10:
                 break
@@ -254,17 +252,22 @@ async def discussions(user_id: int, db: AsyncSession = Depends(get_db),
         client = MDBListClient(api_key=key)
 
         async def one(tv, name, row):
-            cached = await LibraryCache.find_by_title(name) if tv else None
-            emby_id = (cached or {}).get("emby_id") or row.emby_id
+            ref = refs.get((tv, name.lower())) or {"ids": []}
+            cached = None
+            for ids in ref["ids"] or [(None, None, None, None)]:
+                cached = cached or await highlights.library_item(tv, name, ids[:3])
             pids = (cached or {}).get("provider_ids") or {}
-            imdb = (pids.get("Imdb") or pids.get("IMDB")) if tv else row.imdb_id
-            tmdb = (pids.get("Tmdb") or pids.get("TMDB")) if tv else row.tmdb_id
+            imdb = pids.get("Imdb") or pids.get("IMDB")
+            tmdb = pids.get("Tmdb") or pids.get("TMDB")
+            # An Emby-imported episode carries the episode's IDs, not the show's
+            if not (tv and row.source == "backfill_emby"):
+                imdb, tmdb = imdb or row.imdb_id, tmdb or row.tmdb_id
             provider, media_id = ("imdb", imdb) if imdb else ("tmdb", tmdb)
             if not media_id and not tv:
                 return None
             candidates = await _discussion_candidates(
                 provider, "show" if tv else "movie", str(media_id or ""),
-                str(tmdb) if tmdb else None, row.emby_id if tv else emby_id, user)
+                str(tmdb) if tmdb else None, row.emby_id, user)
             for prov, mt, val in candidates[:3]:
                 try:
                     data = await client._get(f"/discussion/{prov}/{mt}/{val}")
@@ -280,8 +283,9 @@ async def discussions(user_id: int, db: AsyncSession = Depends(get_db),
                 comments = sorted(comments, key=lambda c: str(c.get("created_at") or c.get("date") or ""),
                                   reverse=True)
                 top = comments[0]
+                emby_id, poster = await highlights.find_art(tv, name, refs, remote=True)
                 return {
-                    "title": name, "emby_id": emby_id, "count": len(comments),
+                    "title": name, "emby_id": emby_id, "poster": poster, "count": len(comments),
                     "user": top.get("user_name") or top.get("username") or "Anonymous",
                     "date": top.get("created_at") or top.get("date") or "",
                     "text": (top.get("content") or top.get("comment") or top.get("body") or "")[:400],
@@ -298,7 +302,7 @@ async def discussions(user_id: int, db: AsyncSession = Depends(get_db),
         items.sort(key=lambda x: str(x["date"]), reverse=True)
         return {"items": items, "checked": len(titles)}
 
-    return await _cached(f"highlights:discussions:{user_id}", 3600, build)
+    return await _cached(f"highlights:discussions:v2:{user_id}", 3600, build)
 
 
 @router.get("/api/highlights/list-preview")

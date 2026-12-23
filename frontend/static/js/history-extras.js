@@ -41,7 +41,7 @@
     const otd = data.on_this_day;
     const onDay = otd ? `<div class="sx-card"><div class="sx-h">📅 On this day ${otd.years === 1 ? 'last year' : otd.years + ' years ago'}
         <span class="sx-dim">· ${otd.exact ? '' : 'nearest: '}${H.esc(niceDate(otd.date))}</span></div>
-        <div class="sx-strip">${otd.items.map(i => H.tile({ id: i.emby_id, title: i.title,
+        <div class="sx-strip">${otd.items.map(i => H.tile({ id: i.emby_id, poster: i.poster, title: i.title,
           sub: i.tv ? plural(i.count, 'episode') : 'Movie' })).join('')}</div>
         ${otd.more ? `<div class="sx-dim">+ ${otd.more} more</div>` : ''}</div>` : '';
 
@@ -64,10 +64,9 @@
         return;
       }
       talk.innerHTML = d.items.map(i => {
-        const src = H.emby(i.emby_id, 'Primary', 160);
         const when = i.date ? new Date(i.date) : null;
         return `<div class="sx-card" style="display:flex;gap:14px">
-          <div class="sx-art" style="width:60px;height:90px;flex:none;margin:0">${src ? `<img src="${src}" alt="" loading="lazy" onerror="this.remove()">` : ''}</div>
+          <div class="sx-art" style="width:60px;height:90px;flex:none;margin:0">${H.img(i.emby_id, i.poster, 160)}</div>
           <div style="min-width:0;flex:1"><div style="font-weight:700">${i.link ? `<a href="${H.esc(i.link)}" style="color:inherit;text-decoration:none">${H.esc(i.title)}</a>` : H.esc(i.title)}</div>
           <div class="sx-dim">${H.esc(i.user)}${when && !isNaN(when) ? ' · ' + H.esc(when.toLocaleDateString('en-GB')) : ''} · ${plural(i.count, 'comment')}</div>
           <div style="font-size:.85rem;margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere">${H.esc(i.text)}</div></div></div>`;
