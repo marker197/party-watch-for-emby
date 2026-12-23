@@ -1,0 +1,41 @@
+/* Shared hero cards, badges and pills (same look as the Stats viewer type card).
+   Hero cards are always dark, because they sit on artwork, in both themes. */
+.sx-wrap{display:flex;flex-direction:column;gap:12px;margin-bottom:20px}
+.sx-wrap:empty{display:none}
+.sx-hero{position:relative;border-radius:12px;overflow:hidden;min-height:200px;display:flex;border:1px solid var(--border,#222838);background:#151820;color:#E6EDF3}
+.sx-bg{position:absolute;inset:-8px;background-size:cover;background-position:center 25%;filter:blur(8px) brightness(.22);opacity:0;transition:opacity .8s}
+.sx-bg.loaded{opacity:1}
+.sx-content{position:relative;z-index:1;padding:26px 30px;display:flex;flex-direction:column;justify-content:center;gap:6px;width:100%;min-width:0}
+.sx-side{display:flex;gap:22px;align-items:center}
+.sx-photo{width:110px;height:110px;border-radius:50%;object-fit:cover;flex:none;border:2px solid rgba(255,255,255,.2)}
+.sx-cat{color:#D29922;font-size:.75rem;font-weight:700;letter-spacing:2px;text-transform:uppercase}
+.sx-name{font-size:clamp(1.7rem,4.5vw,3rem);font-weight:800;line-height:1.1;overflow-wrap:anywhere}
+.sx-why{font-size:.95rem;color:#AEB7C2;max-width:600px;line-height:1.5}
+.sx-stats{display:flex;flex-wrap:wrap;gap:14px 26px;margin-top:14px;padding-top:14px;border-top:1px solid rgba(255,255,255,.12)}
+.sx-stat b{display:block;font-size:1.5rem;font-weight:800;color:#D29922;line-height:1.2}
+.sx-stat span{font-size:.68rem;color:#AEB7C2;letter-spacing:1px;text-transform:uppercase}
+.sx-badges{display:flex;flex-wrap:wrap;gap:8px}
+.sx-badge{border:1px solid var(--border,#222838);background:var(--surface,#151820);color:var(--text,#E6EDF3);border-radius:999px;padding:5px 12px;font-size:.8rem;font-weight:600;white-space:nowrap}
+.sx-badge.good{border-color:#4AAD6E}
+.sx-badge.warn{border-color:#D29922}
+.sx-badge.fresh{border-color:#D29922;animation:sx-pulse 1.8s ease-in-out infinite}
+.sx-hero .sx-badges{margin-top:10px}
+.sx-hero .sx-badge{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.2);color:#E6EDF3}
+.sx-hero .sx-badge.good{border-color:#4AAD6E}
+.sx-hero .sx-badge.warn{border-color:#D29922}
+@keyframes sx-pulse{0%,100%{box-shadow:0 0 0 0 rgba(210,153,34,0)}50%{box-shadow:0 0 12px 2px rgba(210,153,34,.55)}}
+@media(prefers-reduced-motion:reduce){.sx-badge.fresh{animation:none}}
+.sx-pills{display:flex;flex-wrap:wrap;gap:8px}
+.sx-pill{min-height:34px;padding:0 14px;border-radius:8px;border:1px solid var(--border,#222838);background:var(--surface,#151820);color:var(--text,#E6EDF3);cursor:pointer;font:inherit;font-size:.82rem}
+.sx-pill.on{background:var(--accent,#7B68EE);border-color:var(--accent,#7B68EE);color:#fff}
+.sx-card{background:var(--surface,#151820);border:1px solid var(--border,#222838);border-radius:12px;padding:16px;min-width:0;color:var(--text,#E6EDF3)}
+.sx-h{font-size:.95rem;font-weight:700;margin-bottom:10px}
+.sx-dim{color:var(--text-dim,#7D8590);font-size:.78rem}
+.sx-strip{display:flex;gap:12px;overflow-x:auto;padding-bottom:6px}
+.sx-tile{flex:none;width:118px;color:inherit;text-decoration:none;font-size:.78rem}
+.sx-art{position:relative;aspect-ratio:2/3;border-radius:8px;overflow:hidden;background:var(--surface-hover,#1C2030);margin-bottom:6px}
+.sx-art img{width:100%;height:100%;object-fit:cover;display:block}
+.sx-art .sx-flag{position:absolute;right:6px;bottom:6px;background:rgba(13,15,20,.85);color:#fff;border-radius:6px;padding:2px 7px;font-size:.72rem;font-weight:700}
+.sx-title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+a.sx-tile:hover .sx-title{color:var(--accent,#7B68EE)}
+@media(max-width:600px){.sx-content{padding:20px 16px}.sx-side{flex-direction:column;align-items:flex-start;gap:12px}.sx-photo{width:80px;height:80px}.sx-stat b{font-size:1.2rem}}

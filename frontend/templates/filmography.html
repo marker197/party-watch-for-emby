@@ -93,6 +93,9 @@
 </style>
 <script src="/static/js/csrf.js"></script>
 <link rel="stylesheet" href="/static/css/sidebar.css">
+<link rel="stylesheet" href="/static/css/hero.css?v=132">
+<script src="/static/js/hero.js?v=132"></script>
+<script src="/static/js/filmography-extras.js?v=132"></script>
 </head>
 <body>
 <div id="bgBackdrop"></div>
@@ -418,6 +421,7 @@ function renderResults(data) {
 
   html += '<div class="works-grid" id="worksGrid"></div>';
   document.getElementById('results').innerHTML = html;
+  if (window.FilmHero) FilmHero.render(data, watchlistedCount, pct);
   renderGrid();
 }
 
@@ -595,5 +599,7 @@ function toggleSidebar(){
   document.getElementById('sidebarOverlay').classList.toggle('open');
 }
 </script>
+<script src="/static/js/user-select.js?v=132"></script>
+<script src="/static/js/nav-ribbon.js?v=132"></script>
 </body>
 </html>

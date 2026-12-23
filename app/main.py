@@ -55,6 +55,7 @@ from app.api.import_routes import router as import_router
 from app.api.item_detail_routes import router as item_detail_router
 from app.api.duplicates_routes import router as duplicates_router
 from app.api.library_health_routes import router as library_health_router
+from app.api.highlights_routes import router as highlights_router
 from app.api.cross_sync_routes import router as cross_sync_router
 from app.api.monitoring_routes import router as monitoring_router
 from app.api.phase5_routes import router as phase5_router
@@ -424,6 +425,7 @@ app.include_router(import_router)
 app.include_router(item_detail_router)
 app.include_router(duplicates_router)
 app.include_router(library_health_router)
+app.include_router(highlights_router)
 app.include_router(cross_sync_router)
 # Monitoring routes (health checks, metrics)
 app.include_router(monitoring_router)

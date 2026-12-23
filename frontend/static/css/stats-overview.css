@@ -102,3 +102,15 @@
 .vt-trait-icon{width:44px;height:44px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:50%;border:2px solid;background:rgba(255,255,255,.04)}
 .vt-trait b{font-size:.92rem}
 .vt-trait .ov-dim{margin-top:2px}
+
+/* Almost caught up: poster strip */
+.ov-strip{display:flex;gap:12px;overflow-x:auto;padding-bottom:8px}
+.ov-tile{flex:none;width:124px;color:inherit;text-decoration:none;font-size:.82rem;display:block}
+.ov-tile>b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:6px}
+a.ov-tile:hover>b{color:var(--accent)}
+.ov-tile-art{position:relative;width:124px;height:186px;border-radius:8px;overflow:hidden}
+.ov-tile-art .ov-art{width:100%;height:100%;margin:0}
+.ov-left{position:absolute;right:6px;bottom:6px;background:rgba(13,15,20,.88);color:#fff;border-radius:6px;padding:2px 7px;font-size:.74rem;font-weight:700}
+/* Network logos sit on a white chip so dark marks stay readable */
+.ov-nets .ov-logo{display:flex;align-items:center;justify-content:center;background:#fff;border-radius:6px;padding:4px 8px;margin-bottom:6px;height:34px;min-width:64px;border:0}
+.ov-logo img{max-height:26px;max-width:96px}

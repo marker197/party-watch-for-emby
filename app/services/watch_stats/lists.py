@@ -235,7 +235,8 @@ def compute(library: list[dict], mdb: dict, meta: dict) -> dict:
         left = i["total"] - i["unaired"] - i["watched"]
         if not i["movie"] and i["status"] == "watching" and i["watched"] and 0 < left <= 10:
             almost.append({"title": i["title"], "left": left, "watched": i["watched"],
-                           "aired": i["total"] - i["unaired"]})
+                           "aired": i["total"] - i["unaired"],
+                           "imdb": i["imdb"], "tmdb": i["tmdb"]})
 
     seen = [i for i in library
             if i["status"] in ("completed", "watching", "hold", "dropped")

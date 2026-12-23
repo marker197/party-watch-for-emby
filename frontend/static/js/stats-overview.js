@@ -1,6 +1,7 @@
 /* Stats overview tab. Uses esc() and renderRankedList() from stats.html. */
 (function () {
   let data = null, base = null, lists = null, seq = 0;
+  let logos = {};
   const state = { heat: 'all', week: 'last', month: 'last', openTag: null, tagSlice: null, tagView: 'ribbon', vtype: 'all' };
   const COLORS = ['#FF6B5E', '#F5C518', '#FF9838', '#F0708A', '#5B9BFF', '#2FC6D6', '#B98AF5', '#D97FD9'];
 
@@ -91,10 +92,15 @@
 
   function almost() {
     if (!lists || lists.error) return '';
-    return title('Almost', 'caught up') + (lists.almost.length ? `<div class="ov-grid">${lists.almost.map(a =>
-      `<div class="ov-card ov-item">${poster(a.emby_id, 'sm')}<div class="ov-grow"><b>${esc(a.title)}</b>
-        <div class="ov-dim">${a.watched} of ${a.aired} aired</div><span class="ov-track"><i style="width:${a.watched / a.aired * 100}%"></i></span></div>
-        <b class="ov-end">${a.left} left</b></div>`).join('')}</div>` : empty('No show you\'re watching is within 10 episodes of caught up.'));
+    const link = a => a.imdb ? `/item/${encodeURIComponent(a.imdb)}?type=show`
+      : a.tmdb ? `/item/_?tmdb_id=${encodeURIComponent(a.tmdb)}&type=show` : '';
+    return title('Almost', 'caught up') + (lists.almost.length ? `<div class="ov-strip">${lists.almost.map(a => {
+      const href = link(a);
+      return `<${href ? `a href="${esc(href)}"` : 'div'} class="ov-tile">
+        <div class="ov-tile-art">${poster(a.emby_id, 'fill')}<span class="ov-left">${a.left} left</span></div>
+        <b title="${esc(a.title)}">${esc(a.title)}</b><div class="ov-dim">${a.watched} of ${a.aired} aired</div>
+        <span class="ov-track"><i style="width:${a.watched / a.aired * 100}%"></i></span></${href ? 'a' : 'div'}>`;
+    }).join('')}</div>` : empty('No show you\'re watching is within 10 episodes of caught up.'));
   }
 
   function viewerType() {
@@ -442,7 +448,7 @@
   function networks() {
     const n = data.networks;
     return title('Your top', 'networks') + (n.length ? `<div class="ov-nets">${n.map((x, i) =>
-      `<div class="${i < 2 ? 'big' : ''}" style="border-color:${COLORS[i % COLORS.length]}"><b>${esc(x.name)}</b><span class="ov-dim">${x.count} show${x.count > 1 ? 's' : ''}</span></div>`).join('')}</div>` : empty());
+      `<div class="${i < 2 ? 'big' : ''}" style="border-color:${COLORS[i % COLORS.length]}">${logos[x.name] ? `<span class="ov-logo"><img src="/api/tmdb/image/w154${esc(logos[x.name])}" alt="" loading="lazy" onerror="this.parentNode.remove()"></span>` : ''}<b>${esc(x.name)}</b><span class="ov-dim">${x.count} show${x.count > 1 ? 's' : ''}</span></div>`).join('')}</div>` : empty());
   }
 
   function habits() {
@@ -498,8 +504,19 @@
     data = await r.json();
     base = stats;
     lists = null;
+    logos = {};
     const mine = ++seq;
     draw();
+    fetch(`/api/highlights/${userId}/network-logos`)
+      .then(res => res.ok ? res.json() : null)
+      .then(res => {
+        if (mine !== seq || !res || !Object.keys(res.logos).length) return;
+        logos = res.logos;
+        const y = window.scrollY;
+        draw();
+        window.scrollTo(0, y);
+      })
+      .catch(() => {});
     // Simkl/MDBList sections load after the rest of the page
     fetch(`/api/stats/${userId}/lists`)
       .then(res => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json(); })
