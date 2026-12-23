@@ -71,8 +71,34 @@
 .ov-tag:hover{background:var(--surface-hover);border-color:var(--accent)}
 .ov-tag.active{background:var(--accent);border-color:var(--accent);color:#fff}
 .ov-tag.active .ov-dim{color:rgba(255,255,255,.7)}
+.ov-tag-count{font-size:.65rem;opacity:.6;margin-left:2px;vertical-align:baseline}
+.ov-tag.active .ov-tag-count{opacity:.8}
+.ov-tag-cloud{flex-wrap:wrap;gap:8px 12px;align-items:baseline;line-height:1.8;justify-content:center}
+.ov-cloud-tag{cursor:pointer;transition:color .15s,text-shadow .15s;color:var(--text);padding:2px 4px;border-radius:4px}
+.ov-cloud-tag:hover{color:var(--accent);text-shadow:0 0 8px rgba(123,104,238,.4)}
+.ov-cloud-tag.active{color:var(--accent);text-shadow:0 0 12px rgba(123,104,238,.5)}
 .ov-tag-shuffle{display:flex;align-items:center;gap:10px;margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
 .ov-shuffle-btn{background:var(--surface-hover);border:1px solid var(--border);border-radius:999px;padding:5px 14px;font-size:.8rem;cursor:pointer;transition:background .15s,border-color .15s}
 .ov-shuffle-btn:hover{background:var(--accent);border-color:var(--accent);color:#fff}
 .ov-tag-panel{margin-top:16px;padding-top:16px;border-top:1px solid var(--border)}
 .ov-tag-head{margin-bottom:12px;font-size:1rem}
+
+/* Viewer type hero card */
+.vt-card{position:relative;border-radius:12px;overflow:hidden;min-height:200px;max-height:320px;display:flex;align-items:stretch;border:1px solid var(--border)}
+.vt-bg{position:absolute;inset:-8px;background-size:cover;background-position:center 25%;filter:blur(8px) brightness(0.2);opacity:0;transition:opacity .8s}
+.vt-bg.loaded{opacity:1}
+.vt-content{position:relative;z-index:1;padding:28px 32px;display:flex;flex-direction:column;justify-content:center;gap:6px;width:100%}
+.vt-cat{color:var(--orange);font-size:.75rem;font-weight:700;letter-spacing:2px;text-transform:uppercase}
+.vt-name{font-size:clamp(2rem,5vw,3.4rem);font-weight:800;line-height:1.1}
+.vt-why{font-size:.95rem;color:var(--text-dim);max-width:540px;line-height:1.5}
+.vt-stats{display:flex;gap:24px;margin-top:16px;padding-top:16px;border-top:1px solid rgba(255,255,255,.12)}
+.vt-stat b{font-size:1.6rem;font-weight:800;color:var(--orange)}
+.vt-stat div{font-size:.7rem;color:var(--text-dim);letter-spacing:1px;text-transform:uppercase;margin-top:2px}
+@media(max-width:600px){.vt-content{padding:20px 18px}.vt-stats{gap:14px;flex-wrap:wrap}.vt-stat b{font-size:1.2rem}}
+
+/* Viewer trait badges */
+.vt-traits{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:10px;margin-top:4px}
+.vt-trait{display:flex;gap:14px;align-items:center;padding:14px 18px;background:var(--surface);border:1px solid var(--border);border-radius:12px}
+.vt-trait-icon{width:44px;height:44px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:50%;border:2px solid;background:rgba(255,255,255,.04)}
+.vt-trait b{font-size:.92rem}
+.vt-trait .ov-dim{margin-top:2px}

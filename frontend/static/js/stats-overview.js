@@ -1,7 +1,7 @@
 /* Stats overview tab. Uses esc() and renderRankedList() from stats.html. */
 (function () {
   let data = null, base = null, lists = null, seq = 0;
-  const state = { heat: 'all', week: 'last', month: 'last', openTag: null, tagSlice: null };
+  const state = { heat: 'all', week: 'last', month: 'last', openTag: null, tagSlice: null, tagView: 'ribbon', vtype: 'all' };
   const COLORS = ['#FF6B5E', '#F5C518', '#FF9838', '#F0708A', '#5B9BFF', '#2FC6D6', '#B98AF5', '#D97FD9'];
 
   const $ = id => document.getElementById(id);
@@ -99,19 +99,187 @@
 
   function viewerType() {
     if (!lists || lists.error) return '';
-    const sum = k => lists.counts.shows[k] + lists.counts.anime[k];
-    const started = sum('completed') + sum('watching') + sum('hold') + sum('dropped');
-    const dropped = started ? Math.round(sum('dropped') / started * 100) : 0;
-    const done = started ? Math.round(sum('completed') / started * 100) : 0;
-    const films = data.total_mins ? Math.round(data.movie_mins / data.total_mins * 100) : 0;
-    const [name, why] = dropped >= 20 ? ['The Serial Sampler', 'You try plenty of shows and drop the ones that don\'t grab you.']
-      : films >= 65 ? ['The Film Buff', 'Most of your watching time goes on films.']
-      : data.binge.days >= 24 ? ['The Binger', 'When a show clicks, you get through it in a hurry.']
-      : done >= 70 ? ['The Completionist', 'What you start, you tend to finish.']
-      : ['The All-Rounder', 'A bit of everything, with no single habit taking over.'];
-    const stat = (v, l) => `<div><b class="ov-num">${v}</b><div class="ov-dim">${l}</div></div>`;
-    return title('Your viewer', 'type') + `<div class="ov-card ov-center"><div class="ov-name">${name}</div><div class="ov-dim">${why}</div>
-      <div class="ov-row ov-gap">${stat(done + '%', 'shows completed')}${stat(dropped + '%', 'shows dropped')}${stat(films + '%', 'time on films')}${stat(data.binge.days, 'binge days a year')}</div></div>`;
+    var mode = state.vtype; // 'all', 'tv', 'movies'
+    var sum = function (k) { return lists.counts.shows[k] + lists.counts.anime[k]; };
+
+    // Compute stats per filter
+    var started, dropped, done, films, avg, name, cat, why;
+    var stat = function (v, l) { return '<div class="vt-stat"><b>' + v + '</b><div>' + l + '</div></div>'; };
+    var statsHtml;
+
+    if (mode === 'movies') {
+      // Movie-only viewer type
+      var movieCount = data.movies || 0;
+      var rewatchCount = data.repeat_plays || 0;
+      var rewatchPct = movieCount ? Math.round(rewatchCount / movieCount * 100) : 0;
+      avg = data.ratings.average ?? '—';
+      var movieHours = Math.round(data.movie_mins / 60);
+
+      if (rewatchPct >= 30)
+        { name = 'The Rewatcher'; cat = 'COMFORT CINEMA'; why = 'You love revisiting favourites — <b>' + rewatchPct + '%</b> of your plays are rewatches.'; }
+      else if (movieCount >= 200)
+        { name = 'The Cinephile'; cat = 'SILVER SCREEN DEVOTEE'; why = '<b>' + num(movieCount) + '</b> movies watched. The popcorn never stops.'; }
+      else if (movieHours >= 300)
+        { name = 'The Marathon Runner'; cat = 'HOURS ON HOURS'; why = '<b>' + num(movieHours) + ' hours</b> of movies — you go deep.'; }
+      else
+        { name = 'The Casual Viewer'; cat = 'EASY GOING'; why = num(movieCount) + ' movies at your own pace.'; }
+
+      statsHtml = stat(num(movieCount), 'MOVIES') + stat(num(movieHours) + 'h', 'WATCH TIME') + stat(avg + '★', 'YOUR AVERAGE SCORE');
+    } else if (mode === 'tv') {
+      // TV-only viewer type
+      started = sum('completed') + sum('watching') + sum('hold') + sum('dropped');
+      dropped = started ? Math.round(sum('dropped') / started * 100) : 0;
+      done = started ? Math.round(sum('completed') / started * 100) : 0;
+      avg = data.ratings.average ?? '—';
+
+      if (dropped >= 20)
+        { name = 'The Serial Sampler'; cat = 'QUICK TO CUT LOSSES'; why = 'Life\'s too short for a show that drags. You\'ve dropped <b>' + dropped + '%</b> and never looked back.'; }
+      else if (data.binge.days >= 24)
+        { name = 'The Binger'; cat = 'CAN\'T STOP WON\'T STOP'; why = 'When a show clicks you power through it. <b>' + data.binge.days + '</b> binge days this year.'; }
+      else if (done >= 70)
+        { name = 'The Completionist'; cat = 'SEES IT THROUGH'; why = 'What you start, you tend to finish. <b>' + done + '%</b> completion rate.'; }
+      else
+        { name = 'The Channel Surfer'; cat = 'ALWAYS BROWSING'; why = 'A bit of everything, always on the lookout for the next binge.'; }
+
+      statsHtml = stat(dropped + '%', 'DROPPED') + stat(done + '%', 'SERIES COMPLETION') + stat(avg + '★', 'YOUR AVERAGE SCORE');
+    } else {
+      // ALL — original combined logic
+      started = sum('completed') + sum('watching') + sum('hold') + sum('dropped');
+      dropped = started ? Math.round(sum('dropped') / started * 100) : 0;
+      done = started ? Math.round(sum('completed') / started * 100) : 0;
+      films = data.total_mins ? Math.round(data.movie_mins / data.total_mins * 100) : 0;
+      avg = data.ratings.average ?? '—';
+
+      if (dropped >= 20)
+        { name = 'The Serial Sampler'; cat = 'QUICK TO CUT LOSSES'; why = 'Life\'s too short for a show that drags. You\'ve dropped <b>' + dropped + '%</b> and never looked back.'; }
+      else if (films >= 65)
+        { name = 'The Film Buff'; cat = 'SILVER SCREEN DEVOTEE'; why = 'Most of your time goes on films — the full story, start to finish.'; }
+      else if (data.binge.days >= 24)
+        { name = 'The Binger'; cat = 'CAN\'T STOP WON\'T STOP'; why = 'When a show clicks you power through it. <b>' + data.binge.days + '</b> binge days this year.'; }
+      else if (done >= 70)
+        { name = 'The Completionist'; cat = 'SEES IT THROUGH'; why = 'What you start, you tend to finish. <b>' + done + '%</b> completion rate.'; }
+      else
+        { name = 'The All-Rounder'; cat = 'JACK OF ALL SCREENS'; why = 'A bit of everything, with no single habit taking over.'; }
+
+      statsHtml = stat(dropped + '%', 'DROPPED') + stat(done + '%', 'SERIES COMPLETION') + stat(avg + '★', 'YOUR AVERAGE SCORE');
+    }
+
+    return title('Your viewer', 'type') +
+      toggle('vtype', [['all', 'All'], ['tv', 'TV shows'], ['movies', 'Movies']]) +
+      '<div class="vt-card">' +
+        '<div class="vt-bg" id="vtBg"></div>' +
+        '<div class="vt-content">' +
+          '<div class="vt-cat">' + cat + '</div>' +
+          '<div class="vt-name">' + name + '</div>' +
+          '<div class="vt-why">' + why + '</div>' +
+          '<div class="vt-stats">' + statsHtml + '</div>' +
+        '</div>' +
+      '</div>' + viewerTraits();
+  }
+
+  function loadVtBg() {
+    var el = document.getElementById('vtBg');
+    if (!el) return;
+    // Build pool of all Emby IDs that could have backdrops
+    var pool = [];
+    var mode = state.vtype;
+    if (mode !== 'movies') {
+      // Add show IDs
+      var addShows = function (list) {
+        (list || []).forEach(function (s) {
+          var id = data.series_ids[s.title];
+          if (id && pool.indexOf(id) === -1) pool.push(id);
+        });
+      };
+      addShows(data.shows_all);
+      addShows(data.shows_recent);
+    }
+    if (mode !== 'tv') {
+      // Add movie IDs
+      if (data.movie_ids) {
+        var keys = Object.keys(data.movie_ids);
+        keys.forEach(function (k) {
+          var id = data.movie_ids[k];
+          if (id && pool.indexOf(id) === -1) pool.push(id);
+        });
+      }
+    }
+    if (!pool.length) return;
+    // Pick a random ID from the pool
+    var pick = pool[Math.floor(Math.random() * pool.length)];
+    var url = '/api/emby/image/' + pick + '/Backdrop?maxWidth=1920';
+    var img = new Image();
+    img.onload = function () {
+      el.style.backgroundImage = 'url(' + url + ')';
+      el.classList.add('loaded');
+    };
+    img.onerror = function () {
+      // If the picked item has no backdrop, try the next random one
+      pool.splice(pool.indexOf(pick), 1);
+      if (pool.length) {
+        pick = pool[Math.floor(Math.random() * pool.length)];
+        var url2 = '/api/emby/image/' + pick + '/Backdrop?maxWidth=1920';
+        var img2 = new Image();
+        img2.onload = function () {
+          el.style.backgroundImage = 'url(' + url2 + ')';
+          el.classList.add('loaded');
+        };
+        img2.src = url2;
+      }
+    };
+    img.src = url;
+  }
+
+  function viewerTraits() {
+    if (!lists || lists.error) return '';
+    var traits = [];
+    var films = data.total_mins ? Math.round(data.movie_mins / data.total_mins * 100) : 0;
+
+    // Film vs TV
+    if (films >= 60) traits.push(['film', '#5B9BFF', 'Film Buff', films + '% of your time is movies']);
+    else if (films <= 30) traits.push(['tv', '#2FC6D6', 'TV Devotee', (100 - films) + '% of your time is series']);
+    else traits.push(['bal', '#B98AF5', 'Best of Both', films + '% movies, ' + (100 - films) + '% TV']);
+
+    // Concurrent shows
+    var watching = lists.counts.shows.watching + lists.counts.anime.watching;
+    if (watching >= 8) traits.push(['spin', '#B98AF5', 'Plate-Spinner', watching + ' shows on the go at once']);
+    else if (watching >= 3) traits.push(['jug', '#FF9838', 'Juggler', watching + ' shows in progress']);
+    else traits.push(['one', '#5B9BFF', 'Laser Focus', watching + ' show' + (watching !== 1 ? 's' : '') + ' at a time']);
+
+    // Era identity
+    if (lists.decades.length) {
+      var totalC = 0, wSum = 0;
+      lists.decades.forEach(function (d) { totalC += d.count; wSum += (d.decade + 5) * d.count; });
+      var avgY = totalC ? Math.round(wSum / totalC) : 2020;
+      var dec = Math.floor(avgY / 10) * 10;
+      traits.push(['era', '#F5C518', dec + 's at heart', 'your library averages around ' + avgY]);
+    }
+
+    // Taste: hits vs hidden gems
+    if (data.community_known) {
+      var hi = data.higher.length, lo = data.lower.length;
+      if (hi > lo * 1.5) traits.push(['gem', '#2FC6D6', 'Hidden Gem Hunter', 'you find value where others don\'t']);
+      else if (lo > hi * 1.5) traits.push(['crit', '#FF6B5E', 'Tough Critic', 'your standards are higher than most']);
+      else traits.push(['both', '#2FC6D6', 'Crowd & Niche', 'hits and hidden gems in equal measure']);
+    }
+
+    if (!traits.length) return '';
+    var icons = {
+      film: '<circle cx="20" cy="20" r="14" stroke="currentColor" stroke-width="2" fill="none"/><rect x="13" y="12" width="14" height="16" rx="1" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="13" y1="17" x2="27" y2="17" stroke="currentColor" stroke-width="1"/><line x1="13" y1="23" x2="27" y2="23" stroke="currentColor" stroke-width="1"/>',
+      tv: '<circle cx="20" cy="20" r="14" stroke="currentColor" stroke-width="2" fill="none"/><rect x="11" y="12" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="16" y1="28" x2="24" y2="28" stroke="currentColor" stroke-width="1.5"/>',
+      bal: '<circle cx="20" cy="20" r="14" stroke="currentColor" stroke-width="2" fill="none"/><line x1="12" y1="20" x2="28" y2="20" stroke="currentColor" stroke-width="1.5"/><circle cx="15" cy="20" r="3" fill="currentColor"/><circle cx="25" cy="20" r="3" fill="currentColor"/>',
+      spin: '<circle cx="20" cy="20" r="14" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="20" cy="15" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="15" cy="24" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="25" cy="24" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/>',
+      jug: '<circle cx="20" cy="20" r="14" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="20" cy="16" r="2.5" fill="currentColor"/><circle cx="15" cy="24" r="2.5" fill="currentColor"/><circle cx="25" cy="24" r="2.5" fill="currentColor"/>',
+      one: '<circle cx="20" cy="20" r="14" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="20" cy="20" r="5" fill="currentColor"/>',
+      era: '<circle cx="20" cy="20" r="14" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="20" cy="20" r="8" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="20" y1="20" x2="20" y2="14" stroke="currentColor" stroke-width="1.5"/><line x1="20" y1="20" x2="25" y2="22" stroke="currentColor" stroke-width="1.5"/>',
+      gem: '<circle cx="20" cy="20" r="14" stroke="currentColor" stroke-width="2" fill="none"/><polygon points="20,11 23,18 30,18 24,23 26,30 20,26 14,30 16,23 10,18 17,18" fill="none" stroke="currentColor" stroke-width="1.3"/>',
+      crit: '<circle cx="20" cy="20" r="14" stroke="currentColor" stroke-width="2" fill="none"/><line x1="14" y1="14" x2="26" y2="26" stroke="currentColor" stroke-width="2"/><line x1="26" y1="14" x2="14" y2="26" stroke="currentColor" stroke-width="2"/>',
+      both: '<circle cx="20" cy="20" r="14" stroke="currentColor" stroke-width="2" fill="none"/><path d="M14 20 Q20 12 26 20 Q20 28 14 20Z" fill="none" stroke="currentColor" stroke-width="1.5"/>'
+    };
+    return '<div class="vt-traits">' + traits.map(function (t) {
+      var svg = '<svg viewBox="0 0 40 40" width="40" height="40" xmlns="http://www.w3.org/2000/svg">' + (icons[t[0]] || '') + '</svg>';
+      return '<div class="vt-trait"><div class="vt-trait-icon" style="color:' + t[1] + ';border-color:' + t[1] + '">' + svg + '</div><div><b>' + esc(t[2]) + '</b><div class="ov-dim">' + esc(t[3]) + '</div></div></div>';
+    }).join('') + '</div>';
   }
 
   function shuffleTags() {
@@ -154,7 +322,7 @@
     const wrap = document.querySelector('.ov-tags-wrap');
     if (!wrap) return;
     wrap.addEventListener('click', function (e) {
-      const tag = e.target.closest('.ov-tag');
+      const tag = e.target.closest('.ov-tag, .ov-cloud-tag');
       if (!tag) return;
       const name = tag.dataset.tag;
       state.openTag = state.openTag === name ? null : name;
@@ -169,6 +337,35 @@
       draw();
       window.scrollTo(0, y);
     });
+    const vBtn = document.getElementById('tagViewBtn');
+    if (vBtn) vBtn.addEventListener('click', function () {
+      state.tagView = state.tagView === 'ribbon' ? 'cloud' : 'ribbon';
+      state.openTag = null;
+      const y = window.scrollY;
+      draw();
+      window.scrollTo(0, y);
+    });
+  }
+
+  function renderTags() {
+    const tags = visibleTags();
+    const viewBtn = `<button class="ov-shuffle-btn" id="tagViewBtn">${state.tagView === 'ribbon' ? '☁ Cloud' : '🏷 Ribbon'}</button>`;
+    const shuffleBar = `<div class="ov-tag-shuffle"><button class="ov-shuffle-btn" id="shuffleTagsBtn">&#x1f500; Shuffle tags</button>${viewBtn}<span class="ov-dim">${tags.length} of ${lists.tags.length} tags</span></div>`;
+
+    if (state.tagView === 'cloud') {
+      const counts = tags.map(t => t.count);
+      const maxC = Math.max(...counts), minC = Math.min(...counts);
+      const range = maxC - minC || 1;
+      const cloud = tags.map(t => {
+        const size = 0.7 + ((t.count - minC) / range) * 1.8;  // 0.7rem to 2.5rem
+        const opacity = 0.5 + ((t.count - minC) / range) * 0.5;
+        return `<span class="ov-cloud-tag${state.openTag === t.name ? ' active' : ''}" data-tag="${esc(t.name)}" style="font-size:${size.toFixed(2)}rem;opacity:${opacity.toFixed(2)}">${esc(t.name)}</span>`;
+      }).join('');
+      return `<div class="ov-row ov-tags-wrap ov-tag-cloud">${cloud}</div>${shuffleBar}`;
+    }
+
+    const ribbon = tags.map(t => `<span class="ov-tag${state.openTag === t.name ? ' active' : ''}" data-tag="${esc(t.name)}">${esc(t.name)} <span class="ov-tag-count">${t.count}</span></span>`).join('');
+    return `<div class="ov-row ov-tags-wrap">${ribbon}</div>${shuffleBar}`;
   }
 
   function world() {
@@ -178,7 +375,7 @@
     const country = c => { try { return region.of(c); } catch (e) { return c; } };
     const missing = lists.titles_seen - lists.titles_with_meta;
     return title('When your titles', 'came out') + `<div class="ov-card">${lists.decades.length ? bars(lists.decades.map(d => [d.decade + 's', d.count, num(d.count)])) : empty()}</div>`
-      + title('Your top', 'tags') + (lists.tags.length ? `<div class="ov-card"><div class="ov-row ov-tags-wrap">${visibleTags().map(t => `<span class="ov-tag${state.openTag === t.name ? ' active' : ''}" data-tag="${esc(t.name)}">${esc(t.name)} <span class="ov-dim">${t.count}</span></span>`).join('')}</div><div class="ov-tag-shuffle"><button class="ov-shuffle-btn" id="shuffleTagsBtn">&#x1f500; Shuffle tags</button><span class="ov-dim">${visibleTags().length} of ${lists.tags.length} tags</span></div>${tagPanel()}</div>` : empty('MDBList returned no tags.'))
+      + title('Your top', 'tags') + (lists.tags.length ? `<div class="ov-card">${renderTags()}${tagPanel()}</div>` : empty('MDBList returned no tags.'))
       + title('Where they were', 'made') + (lists.countries.length ? `<div class="ov-card">${bars(lists.countries.map(c => [country(c.code), c.count, num(c.count)]))}</div>` : empty('MDBList returned no countries.'))
       + (missing > 0 ? `<div class="ov-dim">No MDBList details for ${num(missing)} of ${num(lists.titles_seen)} titles.</div>` : '');
   }
@@ -287,6 +484,7 @@
     renderRankedList('ovActors', base.top_actors || [], 'name', a => a.count + ' films', true);
     renderRankedList('ovStudios', base.top_studios || [], 'name', s => s.count + ' films');
     bindTagClicks();
+    loadVtBg();
   }
 
   window.ovSet = function (group, value) {
