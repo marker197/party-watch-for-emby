@@ -87,7 +87,7 @@
 
   .container { max-width: 1200px; margin: 0 auto; padding: 28px 32px; }
 
-  /* Feature cards */
+  /* Feature cards (legacy) */
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
@@ -190,6 +190,261 @@
   .btn-blue { background: var(--blue); color: var(--bg); }
   .btn-orange { background: var(--orange); color: var(--bg); }
   .btn-sm { padding: 5px 10px; font-size: 0.75rem; }
+
+  /* ═══ Redesigned section bar ═══ */
+  .section-bar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 16px; border-radius: 10px;
+    background: var(--surface); border: 1px solid var(--border);
+    margin-bottom: 14px;
+  }
+  .section-bar h2 {
+    font-size: .82rem; font-weight: 700; letter-spacing: 1.5px;
+    text-transform: uppercase; color: var(--text-dim); margin: 0;
+  }
+  .section-bar .sb-actions { display: flex; gap: 8px; align-items: center; }
+  .section-bar .sb-actions button, .section-bar .sb-actions a {
+    padding: 5px 14px; border-radius: 6px; font-size: .78rem;
+    font-weight: 600; border: 1px solid var(--border); background: none;
+    color: var(--text-dim); cursor: pointer; text-decoration: none;
+    transition: border-color .15s, color .15s;
+  }
+  .section-bar .sb-actions button:hover, .section-bar .sb-actions a:hover {
+    border-color: var(--accent); color: var(--accent);
+  }
+  .section-bar .sb-actions .sb-primary {
+    background: var(--accent); border-color: var(--accent); color: #fff;
+  }
+
+  /* ═══ Feature tiles grid ═══ */
+  .feat-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    gap: 10px; margin-bottom: 24px;
+  }
+  .feat-tile {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px 18px;
+    display: flex; flex-direction: column; gap: 8px;
+    transition: border-color .2s;
+  }
+  .feat-tile:hover { border-color: rgba(123,104,238,.35); }
+  .feat-top { display: flex; justify-content: space-between; align-items: flex-start; }
+  .feat-icon { font-size: 1.3rem; }
+  .feat-status {
+    display: flex; align-items: center; gap: 5px;
+    font-size: .7rem; font-weight: 600; letter-spacing: .5px;
+    text-transform: uppercase;
+  }
+  .feat-status .dot { width: 7px; height: 7px; border-radius: 50%; }
+  .dot.active { background: var(--green); box-shadow: 0 0 6px rgba(74,173,110,.5); }
+  .dot.idle { background: var(--text-dim); }
+  .dot.warn { background: var(--orange); }
+  .dot.error { background: var(--red); }
+  .feat-name { font-size: .92rem; font-weight: 700; }
+  .feat-desc { font-size: .78rem; color: var(--text-dim); line-height: 1.4; }
+  .feat-metric {
+    display: flex; gap: 16px; margin-top: auto; padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .feat-metric div { display: flex; flex-direction: column; }
+  .feat-metric b { font-size: 1.1rem; font-weight: 800; color: var(--orange); line-height: 1.2; }
+  .feat-metric span { font-size: .65rem; color: var(--text-dim); letter-spacing: .8px; text-transform: uppercase; margin-top: 1px; }
+  .feat-actions { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; align-items: center; }
+  .feat-actions button, .feat-actions select {
+    padding: 5px 12px; border-radius: 6px; font-size: .72rem;
+    font-weight: 600; border: 1px solid var(--border); background: none;
+    color: var(--text-dim); cursor: pointer; transition: all .15s;
+  }
+  .feat-actions button:hover { border-color: var(--accent); color: var(--accent); }
+  .feat-actions button.f-accent { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .feat-actions button.f-green { background: var(--green); border-color: var(--green); color: #fff; }
+  .feat-actions button.f-orange { background: var(--orange); border-color: var(--orange); color: var(--bg); }
+  .feat-actions select { font-family: inherit; }
+
+  /* ═══ Scheduler tiles ═══ */
+  .sched-grid {
+    display: grid; grid-template-columns: repeat(6, 1fr);
+    gap: 10px; margin-bottom: 24px;
+  }
+  .sched-tile {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 14px; text-align: center;
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+  }
+  .sched-tile .sched-label {
+    font-size: .72rem; color: var(--text-dim); letter-spacing: .5px; text-transform: uppercase;
+  }
+  .sched-tile .sched-val { font-size: 1.1rem; font-weight: 700; }
+  .sched-tile .sched-sub { font-size: .7rem; color: var(--text-dim); }
+  .sched-tile .dot-inline {
+    width: 6px; height: 6px; border-radius: 50%; display: inline-block; margin-right: 4px;
+  }
+
+  /* ═══ Activity log (redesigned) ═══ */
+  .activity-wrap {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; overflow: hidden; margin-bottom: 24px;
+  }
+  .activity-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 16px; border-bottom: 1px solid var(--border);
+    flex-wrap: wrap; gap: 8px;
+  }
+  .activity-header h3 { font-size: .88rem; font-weight: 700; margin: 0; }
+  .activity-filters { display: flex; gap: 4px; }
+  .activity-filters button {
+    padding: 4px 12px; border-radius: 999px; font-size: .72rem;
+    font-weight: 600; border: 1px solid var(--border); background: none;
+    color: var(--text-dim); cursor: pointer; transition: all .15s;
+  }
+  .activity-filters button.on {
+    background: var(--accent); border-color: var(--accent); color: #fff;
+  }
+  .activity-filters button:hover:not(.on) {
+    border-color: rgba(123,104,238,.4); color: var(--text);
+  }
+  .activity-log-wrap { max-height: 280px; overflow-y: auto; padding: 0; }
+  .log-entry {
+    display: flex; align-items: flex-start; gap: 12px;
+    padding: 10px 16px; border-bottom: 1px solid rgba(34,40,56,.5);
+    font-size: .8rem; line-height: 1.4;
+  }
+  .log-entry:last-child { border-bottom: none; }
+  .log-cat-stripe {
+    width: 3px; min-height: 24px; border-radius: 2px; flex: none; margin-top: 2px;
+    background: var(--text-dim);
+  }
+  .cat-play .log-cat-stripe { background: var(--green); }
+  .cat-error .log-cat-stripe { background: var(--red); }
+  .cat-sync .log-cat-stripe { background: var(--blue); }
+  .cat-ok .log-cat-stripe { background: var(--green); }
+  .cat-library .log-cat-stripe { background: var(--accent); }
+  .cat-webhook .log-cat-stripe { background: var(--orange); }
+  .cat-queue .log-cat-stripe { background: var(--accent); }
+  .cat-discovery .log-cat-stripe { background: #9b59b6; }
+  .cat-ml .log-cat-stripe { background: #e67e22; }
+  .log-time {
+    flex: none; width: 56px; font-size: .7rem; color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+  }
+  .log-msg { flex: 1; min-width: 0; }
+  .log-tag {
+    display: inline-block; padding: 1px 6px; border-radius: 4px;
+    font-size: .65rem; font-weight: 600; margin-left: 6px;
+    background: rgba(123,104,238,.15); color: var(--accent);
+  }
+
+  /* ═══ Expand panel card chrome ═══ */
+  .expand-panel {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 20px; margin-bottom: 20px; display: none;
+  }
+  .panel-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 16px;
+  }
+  .panel-header h3 {
+    font-size: 1rem; font-weight: 600; display: flex;
+    align-items: center; gap: 8px; margin: 0;
+  }
+  .panel-close {
+    background: none; border: 1px solid var(--border); color: var(--text-dim);
+    width: 28px; height: 28px; border-radius: 6px; cursor: pointer;
+    font-size: 0.8rem; display: flex; align-items: center; justify-content: center;
+  }
+  .panel-close:hover { border-color: var(--red); color: var(--red); }
+
+  /* ═══ Queue rows (redesigned) ═══ */
+  .q-row {
+    display: grid; grid-template-columns: 1fr 100px 60px 120px 32px;
+    align-items: center; gap: 12px;
+    padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.04);
+  }
+  .q-row:last-child { border-bottom: none; }
+  .q-info { min-width: 0; }
+  .q-title { font-weight: 600; font-size: 0.88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .q-title.missing { color: var(--text-dim); }
+  .q-year { color: var(--text-dim); font-size: 0.72rem; margin-left: 4px; }
+  .q-ratings { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+  .q-rating { font-size: 0.68rem; color: var(--text-dim); display: flex; align-items: center; gap: 2px; }
+  .q-rating .val { color: var(--orange); font-weight: 600; }
+  .q-source {
+    font-size: 0.68rem; padding: 3px 10px; border-radius: 10px;
+    text-align: center; font-weight: 500;
+  }
+  .src-plan_to_watch { background: rgba(74,144,217,0.15); color: var(--blue); }
+  .src-watchlist { background: rgba(232,145,45,0.15); color: var(--orange); }
+  .src-mdblist { background: rgba(61,154,86,0.15); color: var(--green); }
+  .src-smart { background: rgba(212,167,44,0.15); color: #d4a72c; }
+  .q-score { font-size: 1rem; font-weight: 700; color: var(--orange); text-align: center; }
+  .q-action { display: flex; gap: 4px; justify-content: flex-end; }
+  .q-btn {
+    padding: 4px 10px; border-radius: 6px; font-size: 0.7rem; font-weight: 500;
+    border: 1px solid; background: none; cursor: pointer; white-space: nowrap;
+  }
+  .q-btn-party { border-color: var(--orange); color: var(--orange); }
+  .q-btn-play { border-color: var(--green); color: var(--green); }
+  .q-btn-radarr { border-color: var(--blue); color: var(--blue); }
+  .q-btn-sonarr { border-color: var(--blue); color: var(--blue); }
+  .q-btn:hover { opacity: 0.75; }
+  .q-btn:disabled { opacity: 0.4; cursor: default; }
+  .btn-block { background: none; border: none; color: var(--text-dim); cursor: pointer; font-size: 0.8rem; opacity: 0.4; }
+  .btn-block:hover { opacity: 1; color: var(--red); }
+  .dl-bar { height: 4px; border-radius: 2px; background: rgba(255,255,255,0.08); margin-top: 6px; overflow: hidden; }
+  .dl-fill { height: 100%; border-radius: 2px; }
+  .dl-meta { font-size: 0.62rem; color: var(--text-dim); margin-top: 2px; }
+  .q-badge { font-size: 0.6rem; padding: 2px 6px; border-radius: 4px; font-weight: 600; margin-left: 6px; vertical-align: middle; }
+  .badge-new { background: rgba(61,154,86,0.15); color: var(--green); border: 1px solid rgba(61,154,86,0.3); }
+  .badge-dl { background: rgba(74,144,217,0.15); color: var(--blue); }
+  .badge-arr { background: rgba(232,145,45,0.1); color: var(--text-dim); font-size: 0.62rem; }
+
+  /* ═══ Airing Soon rows (redesigned) ═══ */
+  .a-row {
+    display: grid; grid-template-columns: 1fr 70px 70px 100px 70px;
+    align-items: center; gap: 12px;
+    padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.04);
+  }
+  .a-row:last-child { border-bottom: none; }
+  .a-row.premiere { border-left: 3px solid var(--orange); padding-left: 8px; }
+  .a-row.finale { border-left: 3px solid var(--red); padding-left: 8px; }
+  .a-ep { font-size: 0.78rem; color: var(--text-dim); text-align: center; }
+  .a-airs { font-size: 0.78rem; text-align: center; }
+  .a-airs.today { color: var(--green); font-weight: 700; }
+  .a-airs.tomorrow { color: var(--orange); font-weight: 600; }
+  .a-status { text-align: center; }
+  .status-badge { font-size: 0.65rem; padding: 3px 8px; border-radius: 10px; font-weight: 500; }
+  .status-imported { background: rgba(61,154,86,0.15); color: var(--green); }
+  .status-arr { background: rgba(74,144,217,0.15); color: var(--blue); }
+  .status-lib { background: rgba(232,145,45,0.15); color: var(--orange); }
+  .a-event { font-size: 0.68rem; font-weight: 700; margin-left: 6px; }
+  .event-premiere { color: var(--orange); }
+  .event-finale { color: var(--red); }
+  .a-eptitle { font-size: 0.72rem; color: var(--text-dim); }
+  .stream-badges { display: inline-flex; gap: 4px; align-items: center; margin-left: 6px; vertical-align: middle; }
+  .stream-logo { width: 18px; height: 18px; border-radius: 3px; background: #333; }
+  .binge-plan { font-size: 0.68rem; margin-top: 3px; }
+  .section-divider {
+    font-size: 0.72rem; color: var(--text-dim); text-transform: uppercase;
+    letter-spacing: 1px; padding: 12px 0 8px; border-top: 1px solid var(--border); margin-top: 8px;
+  }
+  .hr-row {
+    display: grid; grid-template-columns: 1fr 110px 100px 70px;
+    align-items: center; gap: 12px;
+    padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.04);
+  }
+  .hr-date { font-size: 0.72rem; color: var(--text-dim); }
+  .hr-type { font-size: 0.62rem; padding: 2px 8px; border-radius: 10px; font-weight: 500; }
+  .hr-digital { background: rgba(74,144,217,0.15); color: var(--blue); }
+  .hr-physical { background: rgba(212,167,44,0.15); color: #d4a72c; }
+
+  /* ═══ Airing filter pills (redesigned) ═══ */
+  .ov-pills { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; }
+  .ov-pill {
+    padding: 5px 14px; border-radius: 20px; font-size: 0.75rem; font-weight: 500;
+    border: 1px solid var(--border); background: transparent; color: var(--text-dim);
+    cursor: pointer; transition: all 0.2s;
+  }
+  .ov-pill.active { background: var(--orange); border-color: var(--orange); color: #000; font-weight: 600; }
 
   /* Status section */
   .status-row {
@@ -793,6 +1048,14 @@
     .queue-table th, .queue-table td {
       padding: 8px;
     }
+    .feat-grid { grid-template-columns: 1fr; }
+    .sched-grid { grid-template-columns: repeat(3, 1fr); }
+    .q-row { grid-template-columns: 1fr; gap: 6px; }
+    .q-action { justify-content: flex-start; }
+    .a-row { grid-template-columns: 1fr; gap: 6px; }
+    .hr-row { grid-template-columns: 1fr; gap: 4px; }
+    .section-bar { flex-direction: column; gap: 8px; align-items: flex-start; }
+    .activity-header { flex-direction: column; align-items: flex-start; }
   }
 </style>
 <script src="/static/js/csrf.js"></script>
@@ -918,242 +1181,280 @@
     <div class="user-list" id="userList"></div>
   </div>
 
-  <!-- Feature cards -->
-  <div style="background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 16px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;">
-    <span style="color:var(--text-dim);font-size:0.82rem;font-weight:600;letter-spacing:0.3px;">FEATURES</span>
-    <div style="display:flex;gap:8px;align-items:center;">
-      <a href="/watchlist" style="background:none;border:1px solid var(--accent);color:var(--accent);padding:5px 14px;border-radius:5px;font-size:0.8rem;font-weight:600;cursor:pointer;letter-spacing:0.3px;text-decoration:none;">View Watchlist</a>
-      <button id="btnWlSync" onclick="runWatchlistSync()" style="background:none;border:1px solid var(--blue);color:var(--blue);padding:5px 14px;border-radius:5px;font-size:0.8rem;font-weight:600;cursor:pointer;letter-spacing:0.3px;">Watchlist Sync</button>
-      <button onclick="this.textContent=this.textContent==='Show'?'Hide':'Show';var g=document.getElementById('featureCardsGrid');if(g.style.maxHeight==='0px'){g.style.maxHeight=g.scrollHeight+'px';g.style.opacity='1';g.style.marginBottom='20px';var _t=function(){g.style.maxHeight='none';g.removeEventListener('transitionend',_t)};g.addEventListener('transitionend',_t)}else{g.style.maxHeight=g.scrollHeight+'px';requestAnimationFrame(function(){g.style.maxHeight='0px';g.style.opacity='0';g.style.marginBottom='0'})}" style="background:var(--accent);color:#fff;border:none;padding:5px 18px;border-radius:5px;font-size:0.8rem;font-weight:600;cursor:pointer;letter-spacing:0.3px;">Show</button>
+  <!-- Feature tiles (redesigned) -->
+  <div class="section-bar">
+    <h2>Features</h2>
+    <div class="sb-actions">
+      <a href="/watchlist">View Watchlist</a>
+      <button id="btnWlSync" onclick="runWatchlistSync()">Watchlist Sync</button>
+      <button class="sb-primary" id="btnToggleFeatures" onclick="toggleFeatures()">Hide</button>
     </div>
   </div>
-  <div class="grid" id="featureCardsGrid" style="max-height:0px;opacity:0;overflow:hidden;transition:max-height 0.4s ease,opacity 0.3s ease,margin-bottom 0.3s ease;margin-bottom:0;">
+  <div class="feat-grid" id="featureCardsGrid" style="transition:max-height 0.4s ease,opacity 0.3s ease,margin-bottom 0.3s ease;">
 
     <!-- #1 Smart Queue -->
-    <div class="card">
-      <div class="card-header">
-        <h2>🎯 Smart Watch Queue</h2>
-        <div style="display:flex;align-items:center;gap:10px;">
-          <label class="queue-inline-toggle" title="When off, the queue still builds but no Emby playlist is created or updated.">
-            <input type="checkbox" id="queueCreatePlaylist" onchange="saveQueueOption('create_playlist', this.checked)">
-            <span>Playlist</span>
-          </label>
-          <span class="badge __BADGE_SMART_QUEUE__">
-            __STATUS_SMART_QUEUE__
-          </span>
+    <div class="feat-tile">
+      <div class="feat-top">
+        <span class="feat-icon">🎯</span>
+        <div class="feat-status">
+          <span class="dot __DOT_SMART_QUEUE__"></span>
+          <span>__STATUS_SMART_QUEUE__</span>
         </div>
       </div>
-      <p>Simkl-powered recommendations ranked by watchlist, trending, friends, and calendar data. Updated daily.</p>
-      <button class="btn btn-accent" onclick="triggerQueue()">Refresh Now</button>
-      <button class="btn btn-blue btn-sm" id="btnToggleQueue" onclick="toggleQueue()">View Queue ▾</button>
-      <select id="queueSizeSelect" class="queue-size-select" onchange="saveQueueOption('queue_size', parseInt(this.value,10))"
-              title="Number of items in the Smart Queue. Applies on the next refresh.">
-        <option value="20">20 items</option>
-        <option value="30">30 items</option>
-        <option value="40">40 items</option>
-        <option value="50">50 items</option>
-      </select>
-
+      <div class="feat-name">Smart Watch Queue</div>
+      <div class="feat-desc">Simkl-powered recommendations ranked by watchlist, trending, friends, and calendar data.</div>
+      <div class="feat-metric" id="queueMetric"></div>
+      <div class="feat-actions">
+        <button class="f-accent" onclick="triggerQueue()">Refresh</button>
+        <button id="btnToggleQueue" onclick="toggleQueue()">View Queue</button>
+        <select id="queueSizeSelect" class="queue-size-select" onchange="saveQueueOption('queue_size', parseInt(this.value,10))"
+                title="Number of items in the Smart Queue. Applies on the next refresh.">
+          <option value="20">20</option>
+          <option value="30">30</option>
+          <option value="40">40</option>
+          <option value="50">50</option>
+        </select>
+        <label class="queue-inline-toggle" title="When off, the queue still builds but no Emby playlist is created or updated.">
+          <input type="checkbox" id="queueCreatePlaylist" onchange="saveQueueOption('create_playlist', this.checked)">
+          <span>Playlist</span>
+        </label>
+      </div>
       <div id="queueOutput" class="log-area" style="display:none; margin-top:12px;"></div>
     </div>
 
     <!-- #2 ML Predictor -->
-    <div class="card">
-      <div class="card-header">
-        <h2>🤖 ML Rating Predictor</h2>
-        <span class="badge __BADGE_ML_PREDICTOR__">
-          __STATUS_ML_PREDICTOR__
-        </span>
+    <div class="feat-tile">
+      <div class="feat-top">
+        <span class="feat-icon">🤖</span>
+        <div class="feat-status">
+          <span class="dot __DOT_ML_PREDICTOR__"></span>
+          <span>__STATUS_ML_PREDICTOR__</span>
+        </div>
       </div>
-      <p>Trains on your Simkl ratings to predict scores for unwatched library items. Retrains weekly.</p>
-      <button class="btn btn-green" onclick="trainModel()">Train Model</button>
-      <button class="btn btn-blue btn-sm" onclick="viewPredictions()">View Predictions</button>
+      <div class="feat-name">ML Rating Predictor</div>
+      <div class="feat-desc">Trains on your Simkl ratings to predict scores for unwatched library items.</div>
+      <div class="feat-metric" id="mlMetric"></div>
+      <div class="feat-actions">
+        <button class="f-green" onclick="trainModel()">Train Model</button>
+        <button onclick="viewPredictions()">Predictions</button>
+      </div>
       <div id="mlOutput" class="log-area" style="display:none; margin-top:12px;"></div>
     </div>
 
     <!-- #3 Universe Discovery -->
-    <div class="card">
-      <div class="card-header">
-        <h2>🌌 Universe Discovery</h2>
-        <span class="badge __BADGE_UNIVERSE_DISCOVERY__">
-          __STATUS_UNIVERSE_DISCOVERY__
-        </span>
+    <div class="feat-tile">
+      <div class="feat-top">
+        <span class="feat-icon">🌌</span>
+        <div class="feat-status">
+          <span class="dot __DOT_UNIVERSE_DISCOVERY__"></span>
+          <span>__STATUS_UNIVERSE_DISCOVERY__</span>
+        </div>
       </div>
-      <p>Detects MCU, Star Wars, DCEU and more in your library. Creates ordered collections automatically.</p>
-      <button class="btn btn-orange" onclick="scanUniverses()">Scan Library</button>
-      <button class="btn btn-blue btn-sm" onclick="viewUniverses()">View Lists</button>
+      <div class="feat-name">Universe Discovery</div>
+      <div class="feat-desc">Detects MCU, Star Wars, DCEU and more. Creates ordered collections automatically.</div>
+      <div class="feat-metric" id="universeMetric"></div>
+      <div class="feat-actions">
+        <button class="f-orange" onclick="scanUniverses()">Scan Library</button>
+        <button onclick="viewUniverses()">View Lists</button>
+      </div>
       <div id="universeOutput" class="log-area" style="display:none; margin-top:12px;"></div>
     </div>
 
     <!-- #5 Airing Soon -->
-    <div class="card">
-      <div class="card-header">
-        <h2>📅 Airing Soon</h2>
+    <div class="feat-tile">
+      <div class="feat-top">
+        <span class="feat-icon">📅</span>
+        <div class="feat-status"><span class="dot active"></span><span>Active</span></div>
       </div>
-      <p>Upcoming episodes and watchlisted movie releases for things already in your library — premieres and season finales flagged, next 30 days.</p>
-      <button class="btn btn-blue btn-sm" id="btnToggleAiring" onclick="toggleAiring()">View Airing Soon ▾</button>
+      <div class="feat-name">Airing Soon</div>
+      <div class="feat-desc">Upcoming episodes and watchlisted releases — premieres and finales flagged, 30 days.</div>
+      <div class="feat-metric" id="airingMetric"></div>
+      <div class="feat-actions">
+        <button id="btnToggleAiring" onclick="toggleAiring()">View Airing</button>
+      </div>
       <div id="airingOutput" class="log-area" style="display:none; margin-top:12px;"></div>
     </div>
 
     <!-- #6 Scrobble Audit -->
-    <div class="card">
-      <div class="card-header">
-        <h2>🔍 Scrobble Audit</h2>
+    <div class="feat-tile">
+      <div class="feat-top">
+        <span class="feat-icon">🔍</span>
+        <div class="feat-status"><span class="dot idle"></span><span>Idle</span></div>
       </div>
-      <p>Items marked played in Emby but missing from Simkl — missed webhooks, downtime, etc. One-click or bulk backfill.</p>
-      <button class="btn btn-blue btn-sm" id="btnToggleAudit" onclick="toggleAudit()">Run Audit ▾</button>
+      <div class="feat-name">Scrobble Audit</div>
+      <div class="feat-desc">Items played in Emby but missing from Simkl — one-click or bulk backfill.</div>
+      <div class="feat-metric" id="auditMetric"></div>
+      <div class="feat-actions">
+        <button id="btnToggleAudit" onclick="toggleAudit()">Run Audit</button>
+      </div>
       <div id="auditOutput" class="log-area" style="display:none; margin-top:12px;"></div>
     </div>
 
     <!-- #7 Rating Drift -->
-    <div class="card">
-      <div class="card-header">
-        <h2>📊 Taste Drift</h2>
+    <div class="feat-tile">
+      <div class="feat-top">
+        <span class="feat-icon">📊</span>
+        <div class="feat-status"><span class="dot idle"></span><span>Idle</span></div>
       </div>
-      <p>How your viewing preferences shift over time — tracked from ML model retraining snapshots.</p>
-      <button class="btn btn-blue btn-sm" id="btnToggleDrift" onclick="toggleDrift()">View Drift ▾</button>
+      <div class="feat-name">Taste Drift</div>
+      <div class="feat-desc">How your viewing preferences shift — tracked from ML model snapshots.</div>
+      <div class="feat-metric" id="driftMetric"></div>
+      <div class="feat-actions">
+        <button id="btnToggleDrift" onclick="toggleDrift()">View Drift</button>
+      </div>
       <div id="driftOutput" class="log-area" style="display:none; margin-top:12px;"></div>
     </div>
 
     <!-- #8 Continue Watching -->
-    <div class="card">
-      <div class="card-header">
-        <h2>⏸️ Continue Watching</h2>
+    <div class="feat-tile">
+      <div class="feat-top">
+        <span class="feat-icon">⏸️</span>
+        <div class="feat-status"><span class="dot active"></span><span>Active</span></div>
       </div>
-      <p>Resume where you left off — synced with Simkl playback progress.</p>
-      <button class="btn btn-blue btn-sm" id="btnToggleContinue" onclick="toggleContinue()">View Paused ▾</button>
+      <div class="feat-name">Continue Watching</div>
+      <div class="feat-desc">Resume where you left off — synced with Simkl playback progress.</div>
+      <div class="feat-metric" id="continueMetric"></div>
+      <div class="feat-actions">
+        <button id="btnToggleContinue" onclick="toggleContinue()">View Paused</button>
+      </div>
     </div>
 
     <!-- #9 New & Coming Soon -->
-    <div class="card">
-      <div class="card-header">
-        <h2>📥 New &amp; Coming Soon</h2>
-        <span class="badge" id="arrivedBadge" style="display:none;">0</span>
+    <div class="feat-tile">
+      <div class="feat-top">
+        <span class="feat-icon">📥</span>
+        <div class="feat-status"><span id="arrivedBadge" style="display:none;" class="dot active"></span><span id="arrivedLabel">Idle</span></div>
       </div>
-      <p>Recently arrived and still-pending items from Radarr/Sonarr.</p>
-      <button class="btn btn-blue btn-sm" id="btnToggleAvail" onclick="toggleAvailability()">View Status ▾</button>
+      <div class="feat-name">New &amp; Coming Soon</div>
+      <div class="feat-desc">Recently arrived and still-pending items from Radarr / Sonarr.</div>
+      <div class="feat-metric" id="availMetric"></div>
+      <div class="feat-actions">
+        <button id="btnToggleAvail" onclick="toggleAvailability()">View Status</button>
+      </div>
     </div>
 
     <!-- #10 Active Downloads -->
-    <div class="card">
-      <div class="card-header">
-        <h2>⬇️ Active Downloads</h2>
-        <span class="badge" id="dlCountBadge" style="display:none;">0</span>
+    <div class="feat-tile">
+      <div class="feat-top">
+        <span class="feat-icon">⬇️</span>
+        <div class="feat-status"><span class="dot" id="dlDot"></span><span id="dlCountBadge">Idle</span></div>
       </div>
-      <p>Live download progress from Radarr &amp; Sonarr.</p>
+      <div class="feat-name">Active Downloads</div>
+      <div class="feat-desc">Live download progress from Radarr &amp; Sonarr.</div>
+      <div class="feat-metric" id="dlMetric"></div>
       <div id="dlCardPreview" style="margin-top:8px;"></div>
     </div>
 
   </div>
 
-  <!-- Smart Queue panel — full width below the cards grid -->
-  <div id="queuePanel" class="card" style="display:none; margin-bottom:20px;">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-      <h3 style="font-size:0.95rem;">🎯 Smart Watch Queue</h3>
-      <button class="btn btn-sm" style="background:var(--surface-hover);" onclick="toggleQueue()">✕ Close</button>
+  <!-- Smart Queue panel (redesigned) -->
+  <div id="queuePanel" class="expand-panel">
+    <div class="panel-header">
+      <h3>🎯 Smart Watch Queue</h3>
+      <button class="panel-close" onclick="toggleQueue()">✕</button>
     </div>
     <div id="queueTable"></div>
   </div>
 
-  <!-- Airing Soon panel — full width below the cards grid -->
-  <div id="airingPanel" class="card" style="display:none; margin-bottom:20px;">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-      <h3 style="font-size:0.95rem;">📅 Airing Soon</h3>
-      <div style="display:flex; gap:6px; align-items:center;">
-        <button class="btn btn-sm airing-filter-btn active" id="airingFilterAll" onclick="filterAiring('all')" style="font-size:0.72rem;padding:3px 8px;">All</button>
-        <button class="btn btn-sm airing-filter-btn" id="airingFilterTV" onclick="filterAiring('show')" style="font-size:0.72rem;padding:3px 8px;">📺 TV</button>
-        <button class="btn btn-sm airing-filter-btn" id="airingFilterMovie" onclick="filterAiring('movie')" style="font-size:0.72rem;padding:3px 8px;">🎬 Movies</button>
-        <button class="btn btn-sm" style="background:var(--surface-hover);margin-left:8px;" onclick="toggleAiring()">✕ Close</button>
+  <!-- Airing Soon panel (redesigned) -->
+  <div id="airingPanel" class="expand-panel">
+    <div class="panel-header">
+      <h3>📅 Airing Soon</h3>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <div class="ov-pills" id="airingFilters">
+          <button class="ov-pill active" onclick="filterAiring('all')">All</button>
+          <button class="ov-pill" onclick="filterAiring('show')">📺 TV</button>
+          <button class="ov-pill" onclick="filterAiring('movie')">🎬 Movies</button>
+        </div>
+        <button class="panel-close" onclick="toggleAiring()">✕</button>
       </div>
     </div>
     <div id="airingTable"></div>
   </div>
 
-  <!-- Scrobble Audit panel -->
-  <div id="auditPanel" class="card" style="display:none; margin-bottom:20px;">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-      <h3 style="font-size:0.95rem;">🔍 Missed Scrobbles</h3>
-      <div style="display:flex; gap:8px;">
-        <button class="btn btn-sm" id="btnClearDismissals" onclick="clearAllDismissals()" style="display:none; background:var(--surface-hover); font-size:0.72rem;">🗑️ Clear Dismissals</button>
+  <!-- Scrobble Audit panel (redesigned) -->
+  <div id="auditPanel" class="expand-panel">
+    <div class="panel-header">
+      <h3>🔍 Missed Scrobbles</h3>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button class="btn btn-sm" id="btnClearDismissals" onclick="clearAllDismissals()" style="display:none;font-size:0.72rem;">🗑️ Clear</button>
         <button class="btn btn-sm btn-green" id="btnBackfillAll" onclick="backfillAll()" style="display:none;">Backfill All</button>
-        <button class="btn btn-sm" style="background:var(--surface-hover);" onclick="toggleAudit()">✕ Close</button>
+        <button class="panel-close" onclick="toggleAudit()">✕</button>
       </div>
     </div>
     <div id="auditSummary" style="margin-bottom:10px;"></div>
     <div id="auditTable"></div>
   </div>
 
-  <!-- Taste Drift panel -->
-  <div id="driftPanel" class="card" style="display:none; margin-bottom:20px;">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-      <h3 style="font-size:0.95rem;">📊 Taste Drift</h3>
-      <button class="btn btn-sm" style="background:var(--surface-hover);" onclick="toggleDrift()">✕ Close</button>
+  <!-- Taste Drift panel (redesigned) -->
+  <div id="driftPanel" class="expand-panel">
+    <div class="panel-header">
+      <h3>📊 Taste Drift</h3>
+      <button class="panel-close" onclick="toggleDrift()">✕</button>
     </div>
     <div id="driftSummary" style="margin-bottom:10px;"></div>
     <div id="driftTable"></div>
   </div>
 
-  <!-- Continue Watching panel -->
-  <div id="continuePanel" class="card" style="display:none; margin-bottom:20px;">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-      <h3 style="font-size:0.95rem;">⏸️ Continue Watching</h3>
-      <div style="display:flex;gap:6px;">
-        <button class="btn btn-sm" id="btnSimklSync" style="background:var(--surface-hover);color:var(--accent);" onclick="syncSimklPlayback()" title="Sync resume points with Simkl">🔄 Simkl Sync</button>
-        <button class="btn btn-sm" style="background:var(--surface-hover);" onclick="toggleContinue()">✕ Close</button>
+  <!-- Continue Watching panel (redesigned) -->
+  <div id="continuePanel" class="expand-panel">
+    <div class="panel-header">
+      <h3>⏸️ Continue Watching</h3>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button class="btn btn-sm" id="btnSimklSync" style="color:var(--accent);" onclick="syncSimklPlayback()" title="Sync resume points with Simkl">🔄 Simkl Sync</button>
+        <button class="panel-close" onclick="toggleContinue()">✕</button>
       </div>
     </div>
     <div id="continueTable"></div>
   </div>
 
-  <!-- Availability Monitor panel -->
-  <div id="availPanel" class="card" style="display:none; margin-bottom:20px;">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-      <h3 style="font-size:0.95rem;">📥 New &amp; Coming Soon</h3>
-      <button class="btn btn-sm" style="background:var(--surface-hover);" onclick="toggleAvailability()">✕ Close</button>
+  <!-- Availability Monitor panel (redesigned) -->
+  <div id="availPanel" class="expand-panel">
+    <div class="panel-header">
+      <h3>📥 New &amp; Coming Soon</h3>
+      <button class="panel-close" onclick="toggleAvailability()">✕</button>
     </div>
     <div id="availTable"></div>
   </div>
 
-
-
-  <!-- Metadata Enrichment panel -->
-
-  <!-- Scheduler status -->
-  <div style="margin-bottom:24px;">
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
-      <h3 style="margin:0;font-size:0.95rem;">⏱️ Scheduler</h3>
-      <button class="btn btn-sm" id="btnToggleSched" style="background:var(--surface-hover);font-size:0.72rem;padding:3px 10px;" onclick="toggleScheduler()">Show ▾</button>
-    </div>
-    <div id="schedulerGrid" class="cache-stats" style="display:none;">
-      <div class="cache-stat"><span class="label">Loading…</span><span class="value" style="font-size:0.88rem;">—</span></div>
+  <!-- Scheduler status (redesigned) -->
+  <div class="section-bar">
+    <h2>Scheduler</h2>
+    <div class="sb-actions">
+      <button id="btnToggleSched" onclick="toggleScheduler()">Show</button>
     </div>
   </div>
+  <div id="schedulerGrid" class="sched-grid" style="display:none;"></div>
 
   <!-- SSL certificate status (only shown if SSL_DOMAIN is set) -->
   <div id="sslSection" style="margin-bottom:24px; display:none;">
-    <h3 style="margin-bottom:8px; font-size:0.95rem;">🔒 SSL Certificate</h3>
+    <div class="section-bar" style="margin-bottom:10px;">
+      <h2>🔒 SSL Certificate</h2>
+    </div>
     <div id="sslCard" class="cache-stats">
       <div class="cache-stat"><span class="label">Checking…</span><span class="value" style="font-size:0.88rem;">—</span></div>
     </div>
   </div>
 
-  <!-- Activity log — loads from API + shows live client events -->
-  <div style="display:flex; align-items:center; gap:10px; margin-bottom:8px; flex-wrap:wrap;">
-    <h3 style="margin:0; font-size:0.95rem;">Activity Log</h3>
-    <div id="activityFilters" style="display:flex; gap:4px; flex-wrap:wrap;">
-      <button class="btn btn-sm activity-filter active" data-cat="" style="background:var(--accent);font-size:0.72rem;padding:3px 8px;" onclick="filterActivity(this,'')">All</button>
-      <button class="btn btn-sm activity-filter" data-cat="webhook" style="background:var(--surface-hover);font-size:0.72rem;padding:3px 8px;" onclick="filterActivity(this,'webhook')">📡 Webhook</button>
-      <button class="btn btn-sm activity-filter" data-cat="simkl" style="background:var(--surface-hover);font-size:0.72rem;padding:3px 8px;" onclick="filterActivity(this,'simkl')">🔄 Simkl</button>
-      <button class="btn btn-sm activity-filter" data-cat="playback" style="background:var(--surface-hover);font-size:0.72rem;padding:3px 8px;" onclick="filterActivity(this,'playback')">▶️ Playback</button>
-      <button class="btn btn-sm activity-filter" data-cat="general" style="background:var(--surface-hover);font-size:0.72rem;padding:3px 8px;" onclick="filterActivity(this,'general')">📋 General</button>
+  <!-- Activity log (redesigned) -->
+  <div class="activity-wrap">
+    <div class="activity-header">
+      <h3>Activity Log</h3>
+      <div class="activity-filters" id="activityFilters">
+        <button class="on" data-cat="" onclick="filterActivity(this,'')">All</button>
+        <button data-cat="webhook" onclick="filterActivity(this,'webhook')">Webhook</button>
+        <button data-cat="simkl" onclick="filterActivity(this,'simkl')">Simkl</button>
+        <button data-cat="playback" onclick="filterActivity(this,'playback')">Playback</button>
+        <button data-cat="general" onclick="filterActivity(this,'general')">General</button>
+      </div>
     </div>
+    <div class="activity-log-wrap" id="globalLog">Loading activity…</div>
   </div>
-  <div id="globalLog" class="log-area" style="max-height:250px;">Loading activity…</div>
 
 </div>
 
 <script>const WATCH_PARTY_ENABLED = __WATCH_PARTY_BOOL__;</script>
-<script src="/static/js/dashboard.js?v=114"></script>
+<script src="/static/js/dashboard.js?v=135"></script>
 
 </div>
 </div>
@@ -1163,8 +1464,8 @@ function toggleSidebar(){
   document.getElementById('sidebarOverlay').classList.toggle('open');
 }
 </script>
-<script src="/static/js/hero.js?v=132"></script>
-<script src="/static/js/dashboard-extras.js?v=132"></script>
-<script src="/static/js/nav-ribbon.js?v=132"></script>
+<script src="/static/js/hero.js?v=135"></script>
+<script src="/static/js/dashboard-extras.js?v=135"></script>
+<script src="/static/js/nav-ribbon.js?v=135"></script>
 </body>
 </html>

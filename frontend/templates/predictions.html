@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Rating Predictions - Emby-Simkl Suite</title>
 <link rel="icon" href="/static/favicon.ico" type="image/x-icon">
+<link rel="stylesheet" href="/static/css/hero.css?v=136">
+<link rel="stylesheet" href="/static/css/predictions-page.css?v=138">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
   <style>
     :root {
@@ -35,6 +37,15 @@
 
     * { margin: 0; padding: 0; box-sizing: border-box; }
 
+    /* ── Full-viewport blurred backdrop ── */
+    #bgBackdrop {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      z-index: -1; background-size: cover; background-position: center;
+      filter: blur(10px) brightness(0.25); transform: scale(1.1);
+      transition: opacity 0.8s; opacity: 0;
+    }
+    #bgBackdrop.loaded { opacity: 1; }
+
     body {
       background: var(--bg);
       color: var(--text);
@@ -54,8 +65,6 @@
 
     .header h1 { font-size: 1.5rem; font-weight: 700; }
 
-    .container { max-width: 1400px; margin: 0 auto; padding: 28px 32px; }
-
     .btn {
       display: inline-flex;
       align-items: center;
@@ -74,227 +83,6 @@
     .btn:hover { opacity: 0.85; }
     .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
-      gap: 20px;
-      margin-bottom: 32px;
-    }
-
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 24px;
-    }
-
-    .card h2 {
-      font-size: 1.1rem;
-      font-weight: 600;
-      margin-bottom: 16px;
-    }
-
-    .chart-container {
-      height: 300px;
-      position: relative;
-      margin-bottom: 16px;
-    }
-
-    /* Prediction card in list */
-    .predictions-list {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 16px;
-      margin-top: 24px;
-    }
-    @media (max-width: 1100px) {
-      .predictions-list { grid-template-columns: repeat(2, 1fr); }
-    }
-    @media (max-width: 720px) {
-      .predictions-list { grid-template-columns: 1fr; }
-    }
-
-    .prediction-card {
-      background: var(--surface-hover);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      transition: border-color 0.2s;
-    }
-
-    .prediction-card:hover {
-      border-color: var(--accent);
-    }
-
-    .prediction-header {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      padding: 14px 16px;
-      cursor: pointer;
-      user-select: none;
-    }
-
-    .prediction-title {
-      font-weight: 600;
-      flex: 1;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .prediction-score {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-shrink: 0;
-    }
-
-    .rating-big {
-      font-size: 1.2rem;
-      font-weight: 700;
-      color: var(--accent);
-    }
-
-    .confidence {
-      font-size: 0.65rem;
-      text-transform: uppercase;
-      font-weight: 700;
-      padding: 2px 6px;
-      border-radius: 3px;
-      letter-spacing: 0.3px;
-    }
-
-    .confidence.high { background: rgba(0, 184, 148, 0.2); color: var(--green); }
-    .confidence.medium { background: rgba(210, 153, 34, 0.2); color: var(--orange); }
-    .confidence.low { background: rgba(225, 112, 85, 0.2); color: var(--red); }
-
-    .prediction-chevron {
-      flex-shrink: 0;
-      width: 20px;
-      height: 20px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--text-dim);
-      transition: transform 0.3s ease;
-      font-size: 0.75rem;
-    }
-
-    .prediction-card.expanded .prediction-chevron {
-      transform: rotate(180deg);
-    }
-
-    .prediction-details {
-      max-height: 0;
-      overflow: hidden;
-      transition: max-height 0.35s ease, opacity 0.25s ease;
-      opacity: 0;
-    }
-
-    .prediction-card.expanded .prediction-details {
-      max-height: 500px;
-      opacity: 1;
-    }
-
-    .prediction-details-inner {
-      padding: 0 16px 16px;
-      border-top: 1px solid var(--border);
-      padding-top: 12px;
-    }
-
-    .prediction-overview {
-      font-size: 0.82rem;
-      color: var(--text-dim);
-      line-height: 1.5;
-      margin-bottom: 12px;
-    }
-
-    .reasons {
-      font-size: 0.8rem;
-      color: var(--text-dim);
-      line-height: 1.4;
-    }
-
-    .reason {
-      padding: 4px 0;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .reason:last-child { border-bottom: none; }
-
-    .reason-icon { margin-right: 4px; }
-
-    /* Inline rating on predictions */
-    .pred-rate-section {
-      margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);
-      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    }
-    .pred-rate-label { font-size: 0.78rem; color: var(--text-dim); font-weight: 600; }
-    .pred-rate-nums { display: flex; gap: 3px; }
-    .pred-rate-num {
-      width: 26px; height: 26px; border-radius: 5px; border: 1px solid var(--border);
-      background: var(--surface-hover); color: var(--text-dim); font-size: 0.75rem;
-      font-weight: 700; cursor: pointer; display: flex; align-items: center;
-      justify-content: center; transition: all 0.12s;
-    }
-    .pred-rate-num:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
-    .pred-rate-num.selected { background: var(--green); color: #fff; border-color: var(--green); }
-    .pred-rate-num.suggested {
-      border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent);
-    }
-    .pred-agree-btn {
-      background: var(--accent); color: #fff; border: none; border-radius: 6px;
-      padding: 5px 12px; font-size: 0.75rem; font-weight: 600; cursor: pointer;
-    }
-    .pred-agree-btn:hover { filter: brightness(1.15); }
-    .pred-rated-msg {
-      font-size: 0.78rem; color: var(--green); font-weight: 600;
-    }
-
-    /* Insights section */
-    .insights {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 16px;
-      margin-top: 24px;
-    }
-
-    .insight-card {
-      background: var(--surface-hover);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 16px;
-    }
-
-    .insight-label {
-      font-size: 0.75rem;
-      text-transform: uppercase;
-      color: var(--text-dim);
-      font-weight: 600;
-      margin-bottom: 8px;
-    }
-
-    .insight-value {
-      font-size: 1.3rem;
-      font-weight: 700;
-      color: var(--accent);
-    }
-
-    .insight-desc {
-      font-size: 0.8rem;
-      color: var(--text-dim);
-      margin-top: 6px;
-    }
-
-    .loading {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 40px;
-      color: var(--text-dim);
-      font-size: 0.9rem;
-    }
-
     .spinner {
       display: inline-block;
       width: 16px;
@@ -309,29 +97,6 @@
     @keyframes spin {
       to { transform: rotate(360deg); }
     }
-
-    .tabs {
-      display: flex;
-      gap: 12px;
-      margin-bottom: 16px;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .tab {
-      padding: 8px 16px;
-      background: transparent;
-      border: none;
-      border-bottom: 2px solid transparent;
-      color: var(--text-dim);
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-
-    .tab.active {
-      color: var(--accent);
-      border-bottom-color: var(--accent);
-    }
   </style>
 <script src="/static/js/csrf.js"></script>
 <script src="/static/js/user-select.js"></script>
@@ -339,6 +104,7 @@
 </head>
 <body>
 <script>if(localStorage.getItem('suite-theme')==='light')document.body.classList.add('light-mode');</script>
+<div id="bgBackdrop"></div>
 <div class="suite-shell">
 <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
 <button class="mobile-menu-btn" id="mobileMenuBtn" onclick="toggleSidebar()">☰</button>
@@ -379,41 +145,48 @@
   </div>
 
   <div class="container">
-    <div class="grid">
-      <div class="card">
-        <h2>Rating Distribution</h2>
-        <div class="chart-container">
-          <canvas id="histogramChart"></canvas>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2>Model Insights</h2>
-        <div id="modelStats">
-          <div class="loading">
-            <div class="spinner"></div>
-            Loading...
-          </div>
-        </div>
-      </div>
+    <!-- Tabs: Top Predictions / Genre Insights / Rating Distribution -->
+    <div class="pred-tabs">
+      <button class="pred-tab active" data-tab="top-predictions">Top Predictions</button>
+      <button class="pred-tab" data-tab="insights">Genre Insights</button>
+      <button class="pred-tab" data-tab="charts">Rating Distribution</button>
     </div>
 
-    <div class="tabs">
-      <button class="tab active" data-tab="top-predictions">Top Predictions</button>
-      <button class="tab" data-tab="insights">Genre Insights</button>
-    </div>
-
-    <div id="topPredictions" class="predictions-list">
-      <div class="loading">
+    <!-- Tab: Top Predictions — hero-image cards -->
+    <div id="topPredictions" class="predictions-grid">
+      <div class="pred-loading">
         <div class="spinner"></div>
         Loading predictions...
       </div>
     </div>
 
-    <div id="insights" class="insights" style="display: none;">
-      <div class="loading">
+    <!-- Tab: Genre Insights -->
+    <div id="insights" class="pred-insights-grid" style="display: none;">
+      <div class="pred-loading">
         <div class="spinner"></div>
         Loading insights...
+      </div>
+    </div>
+
+    <!-- Tab: Rating Distribution + Model Stats -->
+    <div id="chartsTab" style="display: none;">
+      <div class="pred-chart-grid">
+        <div class="pred-section-card">
+          <h2>Rating Distribution</h2>
+          <div class="chart-container">
+            <canvas id="histogramChart"></canvas>
+          </div>
+        </div>
+
+        <div class="pred-section-card">
+          <h2>Model Insights</h2>
+          <div id="modelStats">
+            <div class="pred-loading">
+              <div class="spinner"></div>
+              Loading...
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -425,14 +198,34 @@
 
     async function init() {
       window._suiteUserId = await SuiteUser.resolve();
-      await loadPredictions();
-      await loadModelInfo();
+      /* If hero extras already loaded the data, use it */
+      if (window._predData) {
+        allPredictions = window._predData;
+        renderHistogram();
+        renderTopPredictions();
+      } else {
+        window.addEventListener('pred-hero-ready', () => {
+          if (window._predData && !allPredictions.length) {
+            allPredictions = window._predData;
+            renderHistogram();
+            renderTopPredictions();
+          }
+        });
+        await loadPredictions();
+      }
+      if (window._modelData && window._modelData.status !== 'no_model') {
+        modelInfo = window._modelData;
+        renderModelStats();
+        renderInsights();
+      } else {
+        await loadModelInfo();
+      }
       setupEventListeners();
     }
 
     async function loadPredictions() {
       try {
-        const userId = getCurrentUserId(); // Defined in main dashboard
+        const userId = getCurrentUserId();
         const response = await fetch(`/ml/predictions/${userId}?limit=100`);
         if (!response.ok) throw new Error('Failed to load predictions');
         allPredictions = await response.json();
@@ -440,7 +233,7 @@
         renderTopPredictions();
       } catch (error) {
         console.error('Error loading predictions:', error);
-        document.getElementById('topPredictions').innerHTML = 
+        document.getElementById('topPredictions').innerHTML =
           `<p style="color: var(--red);">Error loading predictions: ${error.message}</p>`;
       }
     }
@@ -462,7 +255,7 @@
         renderInsights();
       } catch (error) {
         console.error('Error loading model info:', error);
-        document.getElementById('modelStats').innerHTML = 
+        document.getElementById('modelStats').innerHTML =
           `<p style="color: var(--red);">Error loading model info</p>`;
       }
     }
@@ -472,12 +265,12 @@
         const btn = document.getElementById('retrainBtn');
         btn.disabled = true;
         btn.textContent = '🔄 Training...';
-        
+
         try {
           const userId = getCurrentUserId();
           const response = await fetch(`/ml/train/${userId}`, { method: 'POST' });
           if (response.ok) {
-            await new Promise(resolve => setTimeout(resolve, 2000)); // Wait for training
+            await new Promise(resolve => setTimeout(resolve, 2000));
             await Promise.all([loadPredictions(), loadModelInfo()]);
             showNotification('Model trained successfully!', 'success');
           }
@@ -491,14 +284,20 @@
       });
 
       // Tab switching
-      document.querySelectorAll('.tab').forEach(tab => {
+      document.querySelectorAll('.pred-tab').forEach(tab => {
         tab.addEventListener('click', (e) => {
           const tabName = e.target.dataset.tab;
-          document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+          document.querySelectorAll('.pred-tab').forEach(t => t.classList.remove('active'));
           e.target.classList.add('active');
 
           document.getElementById('topPredictions').style.display = tabName === 'top-predictions' ? 'grid' : 'none';
           document.getElementById('insights').style.display = tabName === 'insights' ? 'grid' : 'none';
+          document.getElementById('chartsTab').style.display = tabName === 'charts' ? 'block' : 'none';
+
+          // Lazy-render histogram when first shown
+          if (tabName === 'charts' && histogramChart === null && allPredictions.length) {
+            renderHistogram();
+          }
         });
       });
     }
@@ -506,14 +305,14 @@
     function renderHistogram() {
       if (!allPredictions.length) return;
 
-      const ctx = document.getElementById('histogramChart').getContext('2d');
+      const ctx = document.getElementById('histogramChart');
+      if (!ctx) return;
 
-      // Bucket predictions into rating ranges
       const buckets = {
         '5-6': 0, '6-7': 0, '7-8': 0, '8-9': 0, '9-10': 0
       };
       const colors = {
-        '5-6': '#E05252', '6-7': '#D29922', '7-8': '#58A6FF', 
+        '5-6': '#E05252', '6-7': '#D29922', '7-8': '#58A6FF',
         '8-9': '#7B68EE', '9-10': '#9585F0'
       };
 
@@ -528,7 +327,7 @@
 
       if (histogramChart) histogramChart.destroy();
 
-      histogramChart = new Chart(ctx, {
+      histogramChart = new Chart(ctx.getContext('2d'), {
         type: 'bar',
         data: {
           labels: Object.keys(buckets),
@@ -574,28 +373,30 @@
       if (!modelInfo) return;
 
       const html = `
-        <div class="insight-card">
-          <div class="insight-label">Typical Error</div>
-          <div class="insight-value">${modelInfo.mae != null ? '±' + modelInfo.mae.toFixed(1) : '—'}</div>
-          <div class="insight-desc">Average prediction error (out of 10) — shrinks as you rate more on Simkl</div>
-        </div>
+        <div class="pred-insights-grid">
+          <div class="insight-card">
+            <div class="insight-label">Typical Error</div>
+            <div class="insight-value">${modelInfo.mae != null ? '±' + modelInfo.mae.toFixed(1) : '—'}</div>
+            <div class="insight-desc">Average prediction error (out of 10) — shrinks as you rate more on Simkl</div>
+          </div>
 
-        <div class="insight-card">
-          <div class="insight-label">Training Data</div>
-          <div class="insight-value">${modelInfo.training_samples}</div>
-          <div class="insight-desc">Rated items used</div>
-        </div>
+          <div class="insight-card">
+            <div class="insight-label">Training Data</div>
+            <div class="insight-value">${modelInfo.training_samples}</div>
+            <div class="insight-desc">Rated items used</div>
+          </div>
 
-        <div class="insight-card">
-          <div class="insight-label">Last Trained</div>
-          <div class="insight-value">${formatDate(modelInfo.trained_at)}</div>
-          <div class="insight-desc">${getRelativeTime(modelInfo.trained_at)}</div>
-        </div>
+          <div class="insight-card">
+            <div class="insight-label">Last Trained</div>
+            <div class="insight-value">${formatDate(modelInfo.trained_at)}</div>
+            <div class="insight-desc">${getRelativeTime(modelInfo.trained_at)}</div>
+          </div>
 
-        <div class="insight-card">
-          <div class="insight-label">Feature Count</div>
-          <div class="insight-value">${modelInfo.feature_count ?? '—'}</div>
-          <div class="insight-desc">Genres, actors, directors, studios</div>
+          <div class="insight-card">
+            <div class="insight-label">Feature Count</div>
+            <div class="insight-value">${modelInfo.feature_count ?? '—'}</div>
+            <div class="insight-desc">Genres, actors, directors, studios</div>
+          </div>
         </div>
       `;
 
@@ -627,7 +428,7 @@
 
     function renderTopPredictions() {
       if (!allPredictions.length) {
-        document.getElementById('topPredictions').innerHTML = 
+        document.getElementById('topPredictions').innerHTML =
           '<p style="color: var(--text-dim);">No predictions available. Train model first.</p>';
         return;
       }
@@ -640,6 +441,7 @@
 
       const html = sorted.map((p, idx) => {
         const confidence = getConfidenceLevel(p.confidence);
+        const hue = ((p.tmdb_id || p.imdb_id?.replace(/\D/g,'') || idx * 37) * 67) % 360;
         const reasons = p.explanation
           ? String(p.explanation).replace(/^Based on\s*/i, '').split(';').map(s => s.trim()).filter(Boolean).slice(0, 3)
           : [];
@@ -649,43 +451,60 @@
         const alreadyRated = ratedPredictions.has(predKey);
         const hasIds = p.imdb_id || p.tmdb_id;
 
+        // Backdrop art from Emby
+        const artImg = p.emby_item_id
+          ? `<img class="pc-art" src="/api/emby/image/${escapeHtml(p.emby_item_id)}/Backdrop?maxWidth=600" alt="" loading="lazy" onerror="this.remove()">`
+          : '';
+
+        // Genre badges
+        const genres = (p.genres || []).slice(0, 3);
+        const genreBadges = genres.map(g => `<span>${escapeHtml(g)}</span>`).join('');
+
+        // Item type badge
+        const typeBadge = p.item_type ? `<span>${escapeHtml(p.item_type === 'movie' ? '🎬 Movie' : '📺 Show')}</span>` : '';
+
         // Rating section
         let rateSection = '';
         if (alreadyRated) {
-          rateSection = `<div class="pred-rate-section">
-            <span class="pred-rated-msg">✓ Rated!</span>
+          rateSection = `<div class="pc-rate-section">
+            <span class="pc-rated-msg">✓ Rated!</span>
           </div>`;
         } else if (hasIds) {
           let nums = '';
           for (let n = 1; n <= 10; n++) {
             const sugClass = (n === suggested) ? ' suggested' : '';
-            nums += `<button class="pred-rate-num${sugClass}" onclick="ratePrediction(${idx},${n},this)">${n}</button>`;
+            nums += `<button class="pc-rate-num${sugClass}" onclick="ratePrediction(${idx},${n},this)">${n}</button>`;
           }
-          rateSection = `<div class="pred-rate-section" id="predRate${idx}">
-            <span class="pred-rate-label">Your rating:</span>
-            <button class="pred-agree-btn" onclick="ratePrediction(${idx},${suggested},this)" title="Agree with ML prediction">👍 ${suggested}/10</button>
-            <div class="pred-rate-nums">${nums}</div>
+          rateSection = `<div class="pc-rate-section" id="predRate${idx}">
+            <span class="pc-rate-label">Your rating:</span>
+            <button class="pc-agree-btn" onclick="ratePrediction(${idx},${suggested},this)" title="Agree with ML prediction">👍 ${suggested}/10</button>
+            <div class="pc-rate-nums">${nums}</div>
           </div>`;
         }
 
         return `
-          <div class="prediction-card">
-            <div class="prediction-header" onclick="this.parentElement.classList.toggle('expanded')">
-              <div class="prediction-title" title="${escapeHtml(p.title || '')}">${escapeHtml(p.title || '')}</div>
-              <div class="prediction-score">
-                <div class="rating-big">${p.predicted_rating.toFixed(1)}</div>
-                <span class="confidence ${confidence}">${confidence}</span>
+          <div class="pred-card">
+            <div class="pc-top" style="--hue:${hue}" onclick="this.parentElement.classList.toggle('expanded')">
+              ${artImg}
+              <div class="pc-header">
+                <div class="pc-title">${escapeHtml(p.title || '')}</div>
+                <div class="pc-rating">${p.predicted_rating.toFixed(1)}<small>/10</small></div>
               </div>
-              <div class="prediction-chevron">▼</div>
+              <div class="pc-badges">
+                <span class="conf-${confidence}">${confidence} confidence</span>
+                ${typeBadge}
+                ${genreBadges}
+              </div>
+              <div class="pc-chevron">▼</div>
             </div>
 
-            <div class="prediction-details">
-              <div class="prediction-details-inner">
-                ${overview ? `<div class="prediction-overview">${escapeHtml(overview)}</div>` : ''}
-                ${reasons.length ? `<div class="reasons">
+            <div class="pc-details">
+              <div class="pc-details-inner">
+                ${overview ? `<div class="pc-overview">${escapeHtml(overview)}</div>` : ''}
+                ${reasons.length ? `<div class="pc-reasons">
                   ${reasons.map(r => `
-                    <div class="reason">
-                      <span class="reason-icon">•</span>
+                    <div class="pc-reason">
+                      <span class="pc-reason-icon">•</span>
                       ${escapeHtml(r)}
                     </div>
                   `).join('')}
@@ -711,8 +530,8 @@
 
       const section = document.getElementById('predRate' + idx);
       if (section) {
-        section.querySelectorAll('.pred-rate-num').forEach(b => b.classList.remove('selected'));
-        if (btnEl.classList.contains('pred-rate-num')) btnEl.classList.add('selected');
+        section.querySelectorAll('.pc-rate-num').forEach(b => b.classList.remove('selected'));
+        if (btnEl.classList.contains('pc-rate-num')) btnEl.classList.add('selected');
       }
 
       try {
@@ -736,13 +555,13 @@
         const predKey = p.imdb_id || p.tmdb_id || p.title;
         ratedPredictions.add(predKey);
         if (section) {
-          section.innerHTML = '<span class="pred-rated-msg">✓ Rated ' + value + '/10</span>';
+          section.innerHTML = '<span class="pc-rated-msg">✓ Rated ' + value + '/10</span>';
         }
         showNotification('Rated "' + (p.title || '') + '" ' + value + '/10', 'success');
       } catch (e) {
         console.error('ratePrediction error:', e);
         showNotification('Rating failed: ' + e.message, 'error');
-        if (btnEl.classList.contains('pred-rate-num')) btnEl.classList.remove('selected');
+        if (btnEl.classList.contains('pc-rate-num')) btnEl.classList.remove('selected');
       }
     }
 
@@ -780,12 +599,11 @@
     }
 
     function getCurrentUserId() {
-      // This should be defined from main dashboard context or in sessionStorage
       return window._suiteUserId || SuiteUser.get() || sessionStorage.getItem('currentUserId') || '1';
     }
 
     function showNotification(message, type) {
-      console.log(`[${type}] ${message}`); // Replace with toast notification
+      console.log(`[${type}] ${message}`);
     }
 
     init();
@@ -799,5 +617,7 @@ function toggleSidebar(){
 }
 </script>
 <script src="/static/js/nav-ribbon.js?v=132"></script>
+<script src="/static/js/hero.js?v=133"></script>
+<script src="/static/js/predictions-extras.js?v=140"></script>
 </body>
 </html>

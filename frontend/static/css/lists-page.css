@@ -1,0 +1,80 @@
+/* Lists page: same cards, pills and width as the Stats, History and Rewatch pages. */
+.container{max-width:1200px;padding:24px 32px 60px;display:flex;flex-direction:column;gap:12px}
+.lx-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;min-width:0}
+#listsHero:empty{display:none}
+
+/* Section bars */
+.lx-bar{display:block;width:100%;min-height:52px;padding:0 20px;text-align:left;font:inherit;font-weight:700;color:var(--text);cursor:pointer}
+.lx-head{display:flex;align-items:baseline;gap:10px;margin-top:12px;padding:0;background:none;border:0;font:inherit;font-size:1.05rem;font-weight:800;color:var(--text);cursor:pointer;text-align:left}
+.lx-head small{font-size:.75rem;font-weight:500;color:var(--text-dim)}
+
+/* Toolbar */
+.lx-toolbar{padding:16px;margin-bottom:12px}
+.lx-toolbar .control-bar{gap:8px;margin-bottom:10px}
+.lx-toolbar .search-box{flex:1 1 260px;min-height:42px;border-radius:8px;background:var(--surface-hover)}
+.lx-toolbar .control-bar .btn{min-height:42px;border-radius:8px;justify-content:center;background:var(--surface-hover)!important;color:var(--text)!important;border:1px solid var(--border)!important}
+.lx-toolbar .control-bar #createBtn{background:#2E7D4F!important;border-color:#2E7D4F!important;color:#fff!important}
+.lx-toolbar .filter-group{border-top:1px solid var(--border);padding-top:10px;margin:0}
+.lx-toolbar .filter-badge{min-height:38px;padding:0 14px;border-radius:8px;background:var(--surface)}
+.lx-toolbar .filter-badge.active{background:var(--accent)}
+.lx-toolbar #createUniverseForm{margin:0 0 10px}
+
+/* Import Lists */
+#importListsSection{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px}
+#importListsSection #importTabs{gap:8px!important;flex-wrap:wrap;border-bottom:0!important}
+#importListsSection .import-tab{min-height:40px;border:1px solid var(--border)!important;border-radius:8px;background:var(--surface)!important;color:var(--text)!important}
+#importListsSection .import-tab.active{background:var(--accent)!important;border-color:var(--accent)!important;color:#fff!important}
+#importListsSection select,#importListsSection input[type=text]{min-height:42px;border-radius:8px!important}
+#importListsSection .btn{border-radius:8px;min-height:36px}
+
+/* Universe cards. An open card dissolves into two grid items: the card itself,
+   which stays in place, and its details, which take the whole row below. */
+.universes-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));grid-auto-flow:row dense;gap:12px;align-items:start;margin:0}
+.universe-card{padding:0;border-radius:12px;overflow:hidden;min-width:0}
+.universe-card:hover{transform:none;border-color:var(--border)}
+.uc-top{position:relative;overflow:hidden;padding:18px 18px 14px;background:linear-gradient(120deg,hsl(var(--hue) 40% 22%),hsl(var(--hue) 30% 13%) 70%,#14161F);color:#E6EDF3}
+.uc-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.25;pointer-events:none}
+.uc-top>*:not(.uc-art){position:relative}
+.universe-header{gap:12px;margin-bottom:8px}
+.universe-title{font-size:1.35rem;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
+.completion{font-size:1.6rem;font-weight:800;line-height:1.1}
+.uc-badges{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.uc-badges span{border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);border-radius:999px;padding:3px 12px;font-size:.75rem;font-weight:600}
+.completion-bar{background:rgba(255,255,255,.14);margin-bottom:8px}
+.next-recommended{background:none;border:0;padding:0;margin:0;color:#C9D1D9;min-height:1.4em}
+.next-recommended span{color:#9AA4B1!important}
+.uc-controls{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.uc-controls>*{margin:0;padding:0}
+.card-actions .expand-btn{width:auto;min-height:40px;border-radius:8px}
+.card-actions .btn-icon{min-height:40px;border-radius:8px;color:var(--text)}
+.rename-row input{min-height:38px;border-radius:8px;background:var(--surface-hover)}
+.uc-options{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px}
+.uc-options>*{margin:0;padding:0}
+.quality-btn{min-height:34px;min-width:44px;border-radius:8px}
+.uc-detail{display:none}
+.universe-card.open{display:contents}
+.universe-card.open>.uc-main{border:1px solid var(--accent);border-radius:12px;overflow:hidden;background:var(--surface);min-width:0}
+.universe-card.open>.uc-detail{display:block;grid-column:1/-1;background:var(--surface);border:1px solid var(--accent);border-radius:12px;padding:20px;min-width:0}
+
+/* Opened details */
+.items-list{max-height:none;overflow:visible;border:0;padding:0;margin:0}
+.items-list .item{gap:12px;padding:8px 12px;margin-bottom:8px;border:1px solid var(--border);border-radius:10px;background:var(--surface-hover)}
+.items-list .item:last-of-type{border-bottom:1px solid var(--border)}
+.items-list .item.drag-over{border-color:var(--accent)}
+.items-list .item.unavailable{border-color:var(--orange)}
+.items-list .item-check{width:32px;height:32px;border-radius:50%;font-size:.9rem;font-weight:800}
+.item-poster{flex:none;width:40px;height:60px;border-radius:6px;overflow:hidden;background:var(--bg)}
+.item-poster img{width:100%;height:100%;object-fit:cover;display:block}
+.item-title{min-width:0;font-weight:600;overflow-wrap:anywhere}
+.item-status{display:block;font-size:.72rem;font-weight:500;color:var(--text-dim)}
+.universe-actions{border-top:1px solid var(--border);padding-top:14px}
+.universe-actions button{min-height:40px;border-radius:8px}
+.desc-input{border-radius:8px;background:var(--surface-hover)}
+.uc-detail .add-item-form input{border-radius:8px}
+
+@media(max-width:600px){
+  .container{padding:16px 16px 40px}
+  .items-list .item{gap:8px;padding:8px}
+  .item-poster,.drag-handle{display:none}
+  .uc-detail .add-item-form .form-row{flex-direction:column}
+}

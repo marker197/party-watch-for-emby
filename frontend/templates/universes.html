@@ -547,6 +547,7 @@
 <script src="/static/js/csrf.js"></script>
 <link rel="stylesheet" href="/static/css/sidebar.css">
 <link rel="stylesheet" href="/static/css/hero.css?v=132">
+<link rel="stylesheet" href="/static/css/lists-page.css?v=132">
 </head>
 <body>
 <script>if(localStorage.getItem('suite-theme')==='light')document.body.classList.add('light-mode');</script>
@@ -590,46 +591,12 @@
   </div>
 
   <div class="container">
-    <div class="control-bar">
-      <input 
-        type="text" 
-        class="search-box" 
-        id="searchBox" 
-        placeholder="Search universes..."
-      >
-      <button class="btn" id="createBtn" style="background:var(--green);color:#fff;" onclick="toggleCreateUniverse()">
-        ➕ Create Universe
-      </button>
-      <button class="btn btn-blue" id="scanBtn">
-        🔄 Scan for Universes
-      </button>
-      <button class="btn btn-blue" id="refreshBtn">
-        ↻ Refresh
-      </button>
-      <button class="btn" style="background:var(--surface-hover);color:var(--text);border:1px solid var(--border);" onclick="toggleAllPlaylists()" title="Toggle playlist sync for all universes" id="toggleAllBtn">☑ Toggle All</button>
-      <button class="btn" style="background:var(--surface-hover);color:var(--text);border:1px solid var(--border);" onclick="runAutoDiscover()" title="Scan Emby library via TMDB to auto-create universes from collections" id="autoDiscoverBtn">🎬 TMDB Auto-Discover</button>
-      <button class="btn" style="background:var(--surface-hover);color:var(--text);border:1px solid var(--border);font-size:0.82rem;" onclick="toggleImportLists()" id="importListsToggle">📋 Import Lists ▾</button>
-      <button class="btn" style="background:var(--surface-hover);color:var(--text);border:1px solid var(--border);font-size:0.82rem;" onclick="openArtworkModal()" id="artworkBtn">🎨 Manage Artwork</button>
-    </div>
+    <div id="listsHero"></div>
 
-    <!-- Create universe inline form -->
-    <div class="add-item-form" id="createUniverseForm">
-      <label style="margin-top:0;">Universe Name *</label>
-      <input type="text" id="createName" placeholder="e.g. Alien" maxlength="256">
-      <label>Description (optional)</label>
-      <input type="text" id="createDesc" placeholder="e.g. All films in the Alien franchise">
-      <div class="add-item-btns">
-        <button class="btn" style="background:var(--green);color:#fff;font-size:0.82rem;padding:8px 16px;" onclick="submitCreateUniverse()">Create</button>
-        <button class="btn" style="background:var(--surface);color:var(--text-dim);font-size:0.82rem;padding:8px 16px;" onclick="toggleCreateUniverse()">Cancel</button>
-      </div>
-    </div>
+    <button type="button" class="lx-card lx-bar" id="importListsToggle" onclick="toggleImportLists()" aria-expanded="false">▶ 📋 Import Lists</button>
 
     <!-- Import Lists Section -->
-    <div id="importListsSection" style="display:none;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:20px 24px;margin-bottom:16px;">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-        <h3 style="font-size:0.95rem;font-weight:700;color:var(--accent-light);margin:0;">📋 Import Lists</h3>
-      </div>
-
+    <div id="importListsSection" style="display:none;">
       <!-- Tabs -->
       <div id="importTabs" style="display:flex;gap:0;margin-bottom:16px;border-bottom:1px solid var(--border);">
         <button id="tabSimkl" class="import-tab active" onclick="switchImportTab('simkl')" style="padding:8px 16px;font-size:0.82rem;font-weight:600;background:none;border:none;border-bottom:2px solid var(--accent);color:var(--accent-light);cursor:pointer;">Simkl <span id="simklBadge" style="font-size:0.72rem;padding:1px 6px;border-radius:10px;background:var(--surface-hover);color:var(--text-dim);font-weight:600;margin-left:4px;">—</span></button>
@@ -742,18 +709,54 @@
     </div>
 
     <!-- Universe cards show/hide toggle -->
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;cursor:pointer;user-select:none;" onclick="toggleUniverseCards()">
-      <span id="universeCardsToggleIcon" style="font-size:0.85rem;color:var(--text-dim);">▶</span>
-      <span style="font-size:0.92rem;font-weight:700;color:var(--text);">🌌 Shared Universes</span>
-      <span id="universeCardsCount" style="font-size:0.78rem;color:var(--text-dim);"></span>
+    <button type="button" class="lx-head" onclick="toggleUniverseCards()">
+      <span id="universeCardsToggleIcon">▼</span>
+      <span>🌌 Shared Universes</span>
+      <small id="universeCardsCount"></small>
+    </button>
+
+    <div id="universeCardsSection">
+    <div class="lx-card lx-toolbar">
+    <div class="control-bar">
+      <input 
+        type="text" 
+        class="search-box" 
+        id="searchBox" 
+        placeholder="Search universes..."
+      >
+      <button class="btn" id="createBtn" style="background:var(--green);color:#fff;" onclick="toggleCreateUniverse()">
+        ➕ Create Universe
+      </button>
+      <button class="btn btn-blue" id="scanBtn">
+        🔄 Scan for Universes
+      </button>
+      <button class="btn btn-blue" id="refreshBtn">
+        ↻ Refresh
+      </button>
+      <button class="btn" style="background:var(--surface-hover);color:var(--text);border:1px solid var(--border);" onclick="toggleAllPlaylists()" title="Toggle playlist sync for all universes" id="toggleAllBtn">☑ Toggle All</button>
+      <button class="btn" style="background:var(--surface-hover);color:var(--text);border:1px solid var(--border);" onclick="runAutoDiscover()" title="Scan Emby library via TMDB to auto-create universes from collections" id="autoDiscoverBtn">🎬 TMDB Auto-Discover</button>
+      <button class="btn" style="background:var(--surface-hover);color:var(--text);border:1px solid var(--border);font-size:0.82rem;" onclick="openArtworkModal()" id="artworkBtn">🎨 Manage Artwork</button>
     </div>
 
-    <div id="universeCardsSection" style="display:none;">
+    <!-- Create universe inline form -->
+    <div class="add-item-form" id="createUniverseForm">
+      <label style="margin-top:0;">Universe Name *</label>
+      <input type="text" id="createName" placeholder="e.g. Alien" maxlength="256">
+      <label>Description (optional)</label>
+      <input type="text" id="createDesc" placeholder="e.g. All films in the Alien franchise">
+      <div class="add-item-btns">
+        <button class="btn" style="background:var(--green);color:#fff;font-size:0.82rem;padding:8px 16px;" onclick="submitCreateUniverse()">Create</button>
+        <button class="btn" style="background:var(--surface);color:var(--text-dim);font-size:0.82rem;padding:8px 16px;" onclick="toggleCreateUniverse()">Cancel</button>
+      </div>
+    </div>
+
     <div class="filter-group">
       <button class="filter-badge active" data-filter="all">All</button>
       <button class="filter-badge" data-filter="complete">Complete</button>
       <button class="filter-badge" data-filter="incomplete">Incomplete</button>
       <button class="filter-badge" data-filter="high">High Progress (80%+)</button>
+    </div>
+
     </div>
 
     <div id="universesList" class="universes-grid">
@@ -907,6 +910,7 @@
       if (el) el.textContent = `(${filtered.length})`;
 
       renderUniverses(filtered);
+      if (window.listsHero) window.listsHero(allUniverses);
     }
 
     function renderUniverses(universes = allUniverses) {
@@ -926,23 +930,26 @@
           : (percentage >= 100 && (universe.items || []).length ? `<div class="next-recommended" style="color:var(--text-dim);">✓ Universe complete</div>` : '');
         const pctClass = percentage >= 100 ? 'pct-done' : percentage >= 60 ? 'pct-high' : percentage >= 25 ? 'pct-mid' : 'pct-low';
         const pctColor = percentage >= 100 ? 'var(--green)' : percentage >= 60 ? 'var(--blue)' : percentage >= 25 ? 'var(--orange)' : 'var(--red)';
+        const art = (universe.items || []).find(i => /^[A-Za-z0-9]+$/.test(i.emby_item_id || ''));
         return `
           <div class="universe-card" data-universe-id="${universe.id}">
-            <div class="universe-header">
-              <div class="universe-title">${escapeHtml(universe.custom_name || universe.name)}</div>
-              <div class="universe-badge">
+            <div class="uc-main">
+            <div class="uc-top" style="--hue:${(universe.id * 67) % 360}">
+              ${art ? `<img class="uc-art" src="/api/emby/image/${art.emby_item_id}/Backdrop?maxWidth=600" alt="" loading="lazy" onerror="this.remove()">` : ''}
+              <div class="universe-header">
+                <div class="universe-title">${escapeHtml(universe.custom_name || universe.name)}</div>
                 <div class="completion" style="color:${pctColor};">${percentage}%</div>
-                <div class="item-count">${universe.watched ?? 0}✓ watched · ${universe.in_library ?? 0}/${universe.total_items ?? 0} in library</div>
               </div>
+              <div class="uc-badges"><span>${universe.watched ?? 0} watched</span><span>${universe.in_library ?? 0}/${universe.total_items ?? 0} in library</span></div>
+              <div class="completion-bar">
+                <div class="completion-bar-fill ${pctClass}" style="width: ${percentage}%"></div>
+              </div>
+              ${nextHtml || `<div class="next-recommended">${hasItems ? '' : 'No items yet — open the details to add some'}</div>`}
             </div>
-
-            <div class="completion-bar">
-              <div class="completion-bar-fill ${pctClass}" style="width: ${percentage}%"></div>
-            </div>
-            ${nextHtml}
+            <div class="uc-controls">
 
             <div class="card-actions">
-              ${hasItems ? `<button class="expand-btn" data-universe-id="${universe.id}" onclick="toggleExpand(this, ${universe.id})">▶ Show Details</button>` : `<span style="flex:1;color:var(--text-dim);font-size:0.82rem;">No items yet — add some below</span>`}
+              <button class="expand-btn" data-universe-id="${universe.id}" onclick="toggleExpand(this, ${universe.id})">▶ Show Details</button>
               <button class="btn-icon" onclick="toggleAddItem(${universe.id})" title="Add item">➕ Add Item</button>
               <button class="btn-icon btn-delete" onclick="deleteUniverse(${universe.id}, '${escapeHtml(universe.name).replace(/'/g, "\\'")}')" title="Delete universe">🗑️</button>
             </div>
@@ -956,6 +963,7 @@
                 onkeydown="if(event.key==='Enter')this.blur()" />
             </div>
 
+            <div class="uc-options">
             <div class="playlist-toggle-row">
               <input type="checkbox" id="plToggle-${universe.id}" ${universe.playlist_enabled ? 'checked' : ''}
                 onchange="updateUniverseSettings(${universe.id}, {playlist_enabled: this.checked})" />
@@ -967,7 +975,11 @@
               <button class="quality-btn ${(universe.quality_pref || '') === 'hd' ? 'quality-active' : ''}" data-uid="${universe.id}" data-q="hd" onclick="setQualityPref(${universe.id}, this.classList.contains('quality-active') ? null : 'hd')">HD</button>
               <button class="quality-btn ${(universe.quality_pref || '') === '4k' ? 'quality-active' : ''}" data-uid="${universe.id}" data-q="4k" onclick="setQualityPref(${universe.id}, this.classList.contains('quality-active') ? null : '4k')">4K</button>
             </div>
+            </div>
+            </div>
+            </div>
 
+            <div class="uc-detail">
             <div class="desc-row">
               <textarea class="desc-input" id="descInput-${universe.id}"
                 placeholder="Add a description…"
@@ -1002,6 +1014,7 @@
                 <button class="btn-send" style="background:var(--surface-hover);color:var(--text);border:1px solid var(--border);" onclick="toggleAddItem(${universe.id})">Cancel</button>
               </div>
             </div>
+            </div>
           </div>
         `;
       }).join('');
@@ -1030,7 +1043,8 @@
             <span class="drag-handle">☰</span>
             ${radarrCheck}
             <div class="item-check" title="${statusText} — click to toggle" onclick="event.stopPropagation(); toggleWatched(${universeId}, ${item.id}, ${!item.watched})" style="cursor:pointer;">${statusIcon}</div>
-            <div class="item-title">${escapeHtml(item.title)}${item.quality ? `<span class="quality-badge quality-badge-${item.quality.toLowerCase()}">${escapeHtml(item.quality)}</span>` : ''}${item.has_duplicate ? `<span class="quality-badge quality-badge-dup">DUP</span>` : ''}</div>
+            <span class="item-poster">${/^[A-Za-z0-9]+$/.test(item.emby_item_id || '') ? `<img src="/api/emby/image/${item.emby_item_id}/Primary?maxWidth=80" alt="" loading="lazy" draggable="false" onerror="this.remove()">` : ''}</span>
+            <div class="item-title">${escapeHtml(item.title)}${item.quality ? `<span class="quality-badge quality-badge-${item.quality.toLowerCase()}">${escapeHtml(item.quality)}</span>` : ''}${item.has_duplicate ? `<span class="quality-badge quality-badge-dup">DUP</span>` : ''}<span class="item-status">${statusText}</span></div>
             <div class="item-year">${item.year ?? ""}</div>
             <button onclick="removeItem(${universeId}, ${item.id}, '${escapeHtml(item.title).replace(/'/g, "\\'")}')" title="Remove from universe" style="background:none;border:none;color:var(--text-dim);cursor:pointer;font-size:0.75rem;padding:2px 4px;opacity:0.4;transition:opacity 0.15s;" onmouseover="this.style.opacity='1';this.style.color='var(--red)'" onmouseout="this.style.opacity='0.4';this.style.color='var(--text-dim)'">✕</button>
           </div>
@@ -1216,7 +1230,15 @@
 
       itemsList.classList.toggle('visible');
       btn.classList.toggle('active');
+      if (!isExpanding) document.getElementById(`addItemForm-${universeId}`).classList.remove('visible');
+      syncOpen(universeId);
       btn.textContent = isExpanding ? '▼ Hide Details' : '▶ Show Details';
+    }
+
+    // A card is open while its title list or its add-item form is showing
+    function syncOpen(universeId) {
+      const card = document.querySelector(`.universe-card[data-universe-id="${universeId}"]`);
+      if (card) card.classList.toggle('open', !!card.querySelector('.items-list.visible, .add-item-form.visible'));
     }
 
     function escapeHtml(text) {
@@ -1369,6 +1391,7 @@
     function toggleAddItem(universeId) {
       const form = document.getElementById(`addItemForm-${universeId}`);
       form.classList.toggle('visible');
+      syncOpen(universeId);
       if (form.classList.contains('visible')) {
         document.getElementById(`addTitle-${universeId}`).focus();
       }
@@ -1609,18 +1632,21 @@
       const btn = document.getElementById('importListsToggle');
       importListsVisible = !importListsVisible;
       section.style.display = importListsVisible ? 'block' : 'none';
-      btn.textContent = importListsVisible ? '📋 Import Lists ▴' : '📋 Import Lists ▾';
+      btn.textContent = importListsVisible ? '▼ 📋 Import Lists' : '▶ 📋 Import Lists';
+      btn.setAttribute('aria-expanded', importListsVisible);
     }
 
     function switchImportTab(tab) {
       const tabs = document.querySelectorAll('.import-tab');
       tabs.forEach(t => {
+        t.classList.remove('active');
         t.style.borderBottomColor = 'transparent';
         t.style.color = 'var(--text-dim)';
       });
       const tabMap = {simkl:'tabSimkl', mdblist:'tabMdblist', popular:'tabPopular', trending:'tabTrending', mdblistTop:'tabMdblistTop'};
       const active = document.getElementById(tabMap[tab]);
       if (active) {
+        active.classList.add('active');
         active.style.borderBottomColor = 'var(--accent)';
         active.style.color = 'var(--accent-light)';
       }
@@ -2234,7 +2260,7 @@
     // Universe Cards Show/Hide
     // ═══════════════════════════════════════════════════════════════════
 
-    let universeCardsVisible = false;
+    let universeCardsVisible = true;
     function toggleUniverseCards() {
       universeCardsVisible = !universeCardsVisible;
       document.getElementById('universeCardsSection').style.display = universeCardsVisible ? 'block' : 'none';
@@ -2720,7 +2746,7 @@ function toggleSidebar(){
 </script>
 <script src="/static/js/user-select.js?v=132"></script>
 <script src="/static/js/hero.js?v=132"></script>
-<script src="/static/js/lists-extras.js?v=132"></script>
+<script src="/static/js/lists-extras.js?v=132b"></script>
 <script src="/static/js/nav-ribbon.js?v=132"></script>
 </body>
 </html>

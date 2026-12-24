@@ -1,3 +1,41 @@
+/* Lists page: hero card for the universe closest to completion, with totals. */
+(function () {
+  const H = window.Hero;
+  const box = document.getElementById('listsHero');
+  if (!H || !box) return;
+  let signature = '';
+
+  window.listsHero = function (all) {
+    if (!all || !all.length) { box.innerHTML = ''; signature = ''; return; }
+    const n = v => Number(v) || 0;
+    const sum = key => all.reduce((t, u) => t + n(u[key]), 0);
+    const total = sum('total_items'), watched = sum('watched');
+    const done = all.filter(u => n(u.completion_pct) >= 100).length;
+    const open = all.filter(u => n(u.total_items) && n(u.completion_pct) < 100)
+      .sort((a, b) => n(b.completion_pct) - n(a.completion_pct));
+    const top = open[0] || all.find(u => n(u.completion_pct) >= 100) || all[0];
+    const left = n(top.total_items) - n(top.watched);
+    const next = top.next_recommended;
+    const stats = [[H.num(all.length), 'Universes'], [H.num(done), 'Complete'],
+      [`${total ? Math.round(watched / total * 100) : 0}%`, 'Watched'],
+      [H.num(Math.max(0, total - sum('in_library'))), 'Missing from library']];
+    const badges = [];
+    if (open.length && n(top.completion_pct) >= 80) badges.push({ label: 'Nearly there', cls: 'good' });
+    if (top.playlist_enabled) badges.push({ label: 'Playlist synced' });
+    const why = !open.length ? (done ? '<b>Every universe with titles is complete.</b>' : 'Add titles to a universe to start tracking it.')
+      : `<b>${H.num(left)} title${left === 1 ? '' : 's'} to go.</b>${next ? ` Next up: ${H.esc(next.title)}${next.year ? ` (${H.esc(next.year)})` : ''}.` : ''}`;
+    const o = { cat: open.length ? 'Closest to complete' : 'Shared universes', name: top.custom_name || top.name, why, badges, stats };
+    // Only redraw when something shown has changed, so typing in search does not swap the artwork
+    const sig = JSON.stringify(o);
+    if (sig === signature) return;
+    signature = sig;
+    box.innerHTML = H.card(o);
+    H.art(box, H.backdrops((top.items || []).map(i => i.emby_item_id)));
+  };
+  // The universes may already have arrived before this script did
+  if (typeof allUniverses !== 'undefined' && allUniverses.length) window.listsHero(allUniverses);
+})();
+
 /* Universes page, Import Lists: a preview card for each Simkl custom list. */
 (function () {
   const H = window.Hero;

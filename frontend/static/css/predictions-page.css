@@ -1,0 +1,87 @@
+/* Predictions page: hero-image cards matching the Lists/Universes page style. */
+.container{max-width:1400px;margin:0 auto;padding:28px 32px 60px;display:flex;flex-direction:column;gap:12px}
+
+/* Tabs */
+.pred-tabs{display:flex;gap:8px;flex-wrap:wrap;padding:0;border-bottom:0}
+.pred-tab{min-height:40px;padding:0 16px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:inherit;font-size:.85rem;font-weight:600;cursor:pointer;transition:all .15s}
+.pred-tab.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.pred-tab:hover:not(.active){background:var(--surface-hover)}
+
+/* Prediction cards grid — matches lists page 2-col */
+.predictions-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));grid-auto-flow:row dense;gap:14px;align-items:start;margin:0}
+
+/* Each prediction card */
+.pred-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;min-width:0;transition:border-color .2s,transform .2s}
+.pred-card:hover{border-color:rgba(123,104,238,.4);transform:translateY(-2px)}
+
+/* Hero top section with backdrop art — matches universe-card .uc-top layout */
+.pc-top{position:relative;overflow:hidden;padding:18px 18px 14px;background:linear-gradient(120deg,hsl(var(--hue) 40% 22%),hsl(var(--hue) 30% 13%) 70%,#14161F);color:#E6EDF3;cursor:pointer;user-select:none}
+.pc-art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.25;pointer-events:none}
+.pc-top>*:not(.pc-art){position:relative}
+
+/* Header row — title left, rating right (matches universe-header) */
+.pc-header{display:flex;justify-content:space-between;align-items:start;gap:12px;margin-bottom:8px}
+.pc-title{font-size:1.1rem;font-weight:600;line-height:1.2;overflow-wrap:anywhere;min-width:0}
+.pc-rating{font-size:1.5rem;font-weight:800;line-height:1;color:#D29922;white-space:nowrap;flex-shrink:0}
+.pc-rating small{font-size:.7rem;font-weight:600;opacity:.6}
+
+/* Badges — left-aligned, matching uc-badges */
+.pc-badges{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.pc-badges span{border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);border-radius:999px;padding:3px 12px;font-size:.75rem;font-weight:600;white-space:nowrap}
+.pc-badges .conf-high{border-color:rgba(74,173,110,.5);color:#6FD895}
+.pc-badges .conf-medium{border-color:rgba(210,153,34,.5);color:#E8B84A}
+.pc-badges .conf-low{border-color:rgba(224,82,82,.5);color:#F07676}
+
+/* Chevron — bottom right like expand btn */
+.pc-chevron{position:absolute;bottom:8px;right:12px;width:22px;height:22px;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.4);font-size:.65rem;transition:transform .3s ease}
+.pred-card.expanded .pc-chevron{transform:rotate(180deg)}
+
+/* Expandable details section */
+.pc-details{max-height:0;overflow:hidden;transition:max-height .35s ease,opacity .25s ease;opacity:0}
+.pred-card.expanded .pc-details{max-height:600px;opacity:1}
+.pc-details-inner{padding:14px 16px 16px;border-top:1px solid var(--border)}
+
+.pc-overview{font-size:.82rem;color:var(--text-dim);line-height:1.5;margin-bottom:12px}
+
+.pc-reasons{font-size:.8rem;color:var(--text-dim);line-height:1.4}
+.pc-reason{padding:4px 0;border-bottom:1px solid var(--border)}
+.pc-reason:last-child{border-bottom:none}
+.pc-reason-icon{margin-right:4px}
+
+/* Inline rating section */
+.pc-rate-section{margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pc-rate-label{font-size:.78rem;color:var(--text-dim);font-weight:600}
+.pc-rate-nums{display:flex;gap:3px}
+.pc-rate-num{width:26px;height:26px;border-radius:5px;border:1px solid var(--border);background:var(--surface-hover);color:var(--text-dim);font-size:.75rem;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .12s}
+.pc-rate-num:hover{background:var(--accent);color:#fff;border-color:var(--accent)}
+.pc-rate-num.selected{background:var(--green);color:#fff;border-color:var(--green)}
+.pc-rate-num.suggested{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.pc-agree-btn{background:var(--accent);color:#fff;border:none;border-radius:6px;padding:5px 12px;font-size:.75rem;font-weight:600;cursor:pointer}
+.pc-agree-btn:hover{filter:brightness(1.15)}
+.pc-rated-msg{font-size:.78rem;color:var(--green);font-weight:600}
+
+/* Chart & insights cards */
+.pred-section-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:24px}
+.pred-section-card h2{font-size:1.1rem;font-weight:600;margin-bottom:16px}
+
+.pred-chart-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:12px}
+.chart-container{height:300px;position:relative;margin-bottom:16px}
+
+/* Insight cards */
+.pred-insights-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.insight-card{background:var(--surface-hover);border:1px solid var(--border);border-radius:8px;padding:16px}
+.insight-label{font-size:.75rem;text-transform:uppercase;color:var(--text-dim);font-weight:600;margin-bottom:8px}
+.insight-value{font-size:1.3rem;font-weight:700;color:var(--accent)}
+.insight-desc{font-size:.8rem;color:var(--text-dim);margin-top:6px}
+
+/* Loading */
+.pred-loading{display:flex;align-items:center;justify-content:center;padding:40px;color:var(--text-dim);font-size:.9rem}
+
+@media(max-width:600px){
+  .container{padding:16px 16px 40px}
+  .predictions-grid{grid-template-columns:1fr}
+  .pred-chart-grid{grid-template-columns:1fr}
+  .pc-title{font-size:1rem}
+  .pc-rating{font-size:1.3rem}
+  .pc-top{padding:14px 14px 12px}
+}

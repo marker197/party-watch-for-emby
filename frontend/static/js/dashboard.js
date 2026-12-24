@@ -231,13 +231,34 @@ let activeCategory = '';  // '' means all
 
 function filterActivity(btn, cat) {
   activeCategory = cat;
-  document.querySelectorAll('.activity-filter').forEach(b => {
-    b.classList.remove('active');
-    b.style.background = 'var(--surface-hover)';
+  document.querySelectorAll('.activity-filters button, .activity-filter').forEach(b => {
+    b.classList.remove('active', 'on');
+    b.style.background = '';
   });
-  btn.classList.add('active');
-  btn.style.background = 'var(--accent)';
+  btn.classList.add('on');
   dashboardPoll();
+}
+
+function toggleFeatures() {
+  const btn = document.getElementById('btnToggleFeatures');
+  const g = document.getElementById('featureCardsGrid');
+  if (g.style.maxHeight === '0px') {
+    g.style.maxHeight = g.scrollHeight + 'px';
+    g.style.opacity = '1';
+    g.style.marginBottom = '20px';
+    btn.textContent = 'Hide';
+    const _t = function() { g.style.maxHeight = 'none'; g.removeEventListener('transitionend', _t); };
+    g.addEventListener('transitionend', _t);
+  } else {
+    g.style.overflow = 'hidden';
+    g.style.maxHeight = g.scrollHeight + 'px';
+    requestAnimationFrame(function() {
+      g.style.maxHeight = '0px';
+      g.style.opacity = '0';
+      g.style.marginBottom = '0';
+    });
+    btn.textContent = 'Show';
+  }
 }
 
 function cronToHuman(cron) {
@@ -260,12 +281,12 @@ function toggleScheduler() {
   const grid = document.getElementById('schedulerGrid');
   const btn = document.getElementById('btnToggleSched');
   if (grid.style.display === 'none') {
-    grid.style.display = '';
-    btn.textContent = 'Hide ▴';
+    grid.style.display = 'grid';
+    btn.textContent = 'Hide';
     if (!_schedLoaded) loadSchedulerStatus();
   } else {
     grid.style.display = 'none';
-    btn.textContent = 'Show ▾';
+    btn.textContent = 'Show';
   }
 }
 
@@ -278,38 +299,36 @@ async function loadSchedulerStatus() {
 
     const entries = Object.entries(jobs);
     if (!entries.length) {
-      grid.innerHTML = '<div class="cache-stat"><span class="label">No jobs registered yet</span><span class="value" style="font-size:0.88rem;">—</span></div>';
+      grid.innerHTML = '<div class="sched-tile"><span class="sched-label">No jobs</span><span class="sched-val">—</span></div>';
       return;
     }
 
     const labels = {
-      library_cache_rebuild: '💾 Cache Rebuild',
-      smart_queue: '🎯 Smart Queue',
-      ml_retrain: '🤖 ML Retrain',
-      universe_scan: '🌌 Universe Scan',
-      bias_analysis: '🎓 Bias Analysis',
-      ssl_cert_check: '🔒 SSL Check',
-      heartbeat: '💓 Heartbeat',
-      watchlist_sync: '🔄 Watchlist Sync',
+      library_cache_rebuild: 'Cache Rebuild',
+      smart_queue: 'Smart Queue',
+      ml_retrain: 'ML Retrain',
+      universe_scan: 'Universe Scan',
+      bias_analysis: 'Bias Analysis',
+      ssl_cert_check: 'SSL Check',
+      heartbeat: 'Heartbeat',
+      watchlist_sync: 'Watchlist Sync',
     };
 
-    grid.style.gridTemplateColumns = 'repeat(4, 1fr)';
-    grid.style.gap = '6px';
     _schedLoaded = true;
 
     grid.innerHTML = entries.map(([id, j]) => {
       const label = labels[id] || id.replace(/_/g, ' ');
-      const dot = j.status === 'ok' ? '🟢' : j.status === 'error' ? '🔴' : '⚪';
+      const dotCls = j.status === 'ok' ? 'active' : j.status === 'error' ? 'error' : 'idle';
+      const sched = j.cron ? cronToHuman(j.cron) : '';
       const lastRun = j.last_run
         ? new Date(j.last_run + 'Z').toLocaleString([], {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'})
         : 'Never';
       const dur = j.duration_s != null ? `${j.duration_s}s` : '';
-      const sched = j.cron ? cronToHuman(j.cron) : '';
-      const errHtml = j.error ? `<span style="color:var(--red);font-size:0.64rem;display:block;margin-top:1px;word-break:break-all;">${j.error.substring(0,40)}</span>` : '';
-      return `<div class="cache-stat" style="text-align:left;padding:6px 10px;">
-        <span class="label" style="text-align:left;font-size:0.65rem;">${label}</span>
-        <span class="value" style="font-size:0.78rem;display:flex;align-items:center;gap:4px;">${dot} ${lastRun}</span>
-        <span style="color:var(--text-dim);font-size:0.64rem;">${sched} ${dur ? '· ' + dur : ''}</span>
+      const errHtml = j.error ? `<span style="color:var(--red);font-size:0.62rem;word-break:break-all;">${j.error.substring(0,30)}</span>` : '';
+      return `<div class="sched-tile">
+        <span class="sched-label">${esc(label)}</span>
+        <span class="sched-val"><span class="dot-inline dot ${dotCls}"></span>${sched || '—'}</span>
+        <span class="sched-sub">${lastRun}${dur ? ' · ' + dur : ''}</span>
         ${errHtml}
       </div>`;
     }).join('');
@@ -440,8 +459,9 @@ function glog(msg, cls='') {
   const el = document.getElementById('globalLog');
   if (!el) return;
   const entry = document.createElement('div');
-  entry.className = 'entry client-event ' + cls;
-  entry.textContent = new Date().toLocaleTimeString() + '  ' + msg;
+  entry.className = 'log-entry client-event ' + cls;
+  const time = new Date().toLocaleTimeString();
+  entry.innerHTML = `<span class="log-cat-stripe"></span><span class="log-time">${time}</span><span class="log-msg">${esc(msg)}</span>`;
   el.prepend(entry);
   while (el.querySelectorAll('.client-event').length > 20) {
     const all = el.querySelectorAll('.client-event');
@@ -692,7 +712,7 @@ let _patchInFlight = false; // guard against overlapping 500ms fetches
 function toggleQueue() {
   const panel = document.getElementById('queuePanel');
   const btn = document.getElementById('btnToggleQueue');
-  if (panel.style.display === 'none') {
+  if (getComputedStyle(panel).display === 'none') {
     panel.style.display = 'block';
     btn.textContent = 'Hide Queue ▴';
     viewQueue();
@@ -814,24 +834,25 @@ async function viewQueue(skipTransition) {
       for (const tid of (arrData.sonarr_tvdb || [])) arrSonarr[tid] = (arrData.sonarr_names || {})[tid] || 'Sonarr';
     }
 
-    el.innerHTML = '<table class="queue-table"><thead><tr>' +
-      '<th style="width:30px;">#</th><th>Title</th><th style="width:80px;">Source</th><th style="width:55px;">Score</th><th style="width:70px;"></th><th style="width:24px;"></th>' +
-      '</tr></thead><tbody>' +
-      items.map((i, n) => {
+    el.innerHTML = items.map((i, n) => {
         const inLib = i.in_library !== false;
-        let rating = '';
+        const emoji = i.type === 'movie' ? '🎬' : '📺';
+
+        // Ratings row
+        let ratingsHtml = '';
         const mr = i.mdblist_ratings || {};
         if (mr.imdb || mr.tmdb || mr.tomatoes || mr.popcorn) {
           const parts = [];
-          if (mr.imdb != null) parts.push('⭐' + mr.imdb);
-          if (mr.tmdb != null) parts.push('🎬' + mr.tmdb);
-          if (mr.tomatoes != null) parts.push('🍅' + mr.tomatoes + '%');
-          if (mr.popcorn != null) parts.push('🍿' + mr.popcorn + '%');
-          rating = ' <span style="font-size:0.72rem;letter-spacing:0.5px;">' + parts.join(' ') + '</span>';
+          if (mr.imdb != null) parts.push(`<span class="q-rating">IMDb <span class="val">${mr.imdb}</span></span>`);
+          if (mr.tmdb != null) parts.push(`<span class="q-rating">TMDb <span class="val">${mr.tmdb}</span></span>`);
+          if (mr.tomatoes != null) parts.push(`<span class="q-rating">🍅 <span class="val">${mr.tomatoes}%</span></span>`);
+          if (mr.popcorn != null) parts.push(`<span class="q-rating">🍿 <span class="val">${mr.popcorn}%</span></span>`);
+          ratingsHtml = `<div class="q-ratings">${parts.join('')}</div>`;
         } else if (i.community_rating != null) {
-          rating = ' <span style="color:var(--orange);font-size:0.78rem;">★' + Number(i.community_rating).toFixed(1) + '</span>';
+          ratingsHtml = `<div class="q-ratings"><span class="q-rating">★ <span class="val">${Number(i.community_rating).toFixed(1)}</span></span></div>`;
         }
-        const yearStr = i.year ? ` <span style="color:var(--text-dim);font-size:0.72rem;">(${i.year})</span>` : '';
+
+        const yearStr = i.year ? `<span class="q-year">(${i.year})</span>` : '';
 
         // Check if this item is actively downloading
         let dl = null;
@@ -842,15 +863,15 @@ async function viewQueue(skipTransition) {
           dlEps = dlByTvdb[i.tvdb_id];
         }
 
-        // "New" badge — shown inline in title after rating, only if added to library within 7 days
+        // "New" badge
         let newBadge = '';
         if (inLib && !i.played && !dl && !dlEps && i.date_created) {
           const addedMs = new Date(i.date_created).getTime();
           const sevenDaysAgo = Date.now() - (7 * 24 * 60 * 60 * 1000);
-          if (addedMs > sevenDaysAgo) newBadge = ' <span class="queue-badge unwatched">new</span>';
+          if (addedMs > sevenDaysAgo) newBadge = '<span class="q-badge badge-new">new</span>';
         }
 
-        // Download progress — shown inline under title
+        // Download progress bar
         let dlInline = '';
         if (dl) {
           const pct = dl.progress || 0;
@@ -858,80 +879,73 @@ async function viewQueue(skipTransition) {
           const etaStr = _formatEta(dl.eta);
           const sizeStr = dl.size_mb ? `${dl.size_mb.toFixed(0)} MB` : '';
           const nzoAttr = dl.download_id ? ` data-nzo="${dl.download_id}"` : '';
-          dlInline = `<div class="dl-progress-wrap"${nzoAttr} style="margin-top:3px;">
-            <div class="dl-progress-bar"><div class="dl-progress-fill" style="width:${pct}%;background:${barColor};"></div></div>
-            <span class="dl-progress-text">${pct.toFixed(0)}%</span>
-          </div>
-          <div class="dl-meta" style="font-size:0.6rem;color:var(--text-dim);margin-top:1px;">${etaStr}${sizeStr ? ' · ' + sizeStr : ''}</div>`;
+          dlInline = `<div class="dl-bar"${nzoAttr}><div class="dl-fill" style="width:${pct}%;background:${barColor};"></div></div>
+            <div class="dl-meta">${pct.toFixed(0)}%${etaStr ? ' · ETA ' + etaStr : ''}${sizeStr ? ' · ' + sizeStr : ''}</div>`;
         } else if (dlEps && dlEps.length > 0) {
           const totalPct = dlEps.reduce((s, d) => s + (d.progress || 0), 0) / dlEps.length;
           const anyWarning = dlEps.some(d => d.tracked_status === 'warning');
           const barColor = anyWarning ? 'var(--orange)' : 'var(--blue)';
           const epLabels = dlEps.map(d => d.episode_label).filter(Boolean).join(', ');
           const nzoAttr = dlEps[0].download_id ? ` data-nzo="${dlEps[0].download_id}"` : '';
-          dlInline = `<div class="dl-progress-wrap"${nzoAttr} style="margin-top:3px;">
-            <div class="dl-progress-bar"><div class="dl-progress-fill" style="width:${totalPct}%;background:${barColor};"></div></div>
-            <span class="dl-progress-text">${totalPct.toFixed(0)}%</span>
-          </div>
-          <div class="dl-meta" style="font-size:0.6rem;color:var(--text-dim);margin-top:1px;">${dlEps.length} ep${dlEps.length > 1 ? 's' : ''}${epLabels ? ': ' + esc(epLabels) : ''}</div>`;
+          dlInline = `<div class="dl-bar"${nzoAttr}><div class="dl-fill" style="width:${totalPct}%;background:${barColor};"></div></div>
+            <div class="dl-meta">${dlEps.length} ep${dlEps.length > 1 ? 's' : ''}${epLabels ? ': ' + esc(epLabels) : ''} · ${totalPct.toFixed(0)}%</div>`;
         }
 
-        const titleClass = inLib ? 'queue-title' : (dl || dlEps ? 'queue-title' : 'queue-title missing');
+        const titleClass = inLib ? 'q-title' : (dl || dlEps ? 'q-title' : 'q-title missing');
         const safeTitle = esc(i.title || '').replace(/'/g, '&#39;');
         const imdbLink = (!inLib && !dl && !dlEps && i.imdb_id)
           ? ` <a href="https://www.imdb.com/title/${i.imdb_id}/" target="_blank" rel="noopener" class="queue-imdb-link">IMDb</a>`
           : '';
 
-        let actionBtn = '';
+        // Action buttons
+        let actionHtml = '';
         if (dl || dlEps) {
-          // Item is downloading — show the server badge instead of action button
           const srvName = dl ? dl.server : dlEps[0].server;
-          actionBtn = `<span class="dl-badge">${esc(srvName)}</span>`;
+          actionHtml = `<span class="q-badge badge-dl">${esc(srvName)}</span>`;
         } else if (!inLib && i.tmdb_id && i.type === 'movie' && arrRadarr[i.tmdb_id]) {
-          // Already in Radarr — show label instead of send button
-          actionBtn = `<span class="arr-in-badge">In ${esc(arrRadarr[i.tmdb_id])}</span>`;
+          actionHtml = `<span class="q-badge badge-arr">In ${esc(arrRadarr[i.tmdb_id])}</span>`;
         } else if (!inLib && i.type === 'show' && i.tvdb_id && arrSonarr[i.tvdb_id]) {
-          // Already in Sonarr — show label instead of send button
-          actionBtn = `<span class="arr-in-badge">In ${esc(arrSonarr[i.tvdb_id])}</span>`;
+          actionHtml = `<span class="q-badge badge-arr">In ${esc(arrSonarr[i.tvdb_id])}</span>`;
         } else if (!inLib && i.tmdb_id && i.type === 'movie') {
           if (_radarrServers.length > 1) {
             const opts = _radarrServers.map((s, si) =>
               `<option value="${si}">${esc(s.quality_profile_name || s.name)}</option>`
             ).join('');
-            actionBtn = `<span class="arr-dropdown-wrap"><select class="arr-dropdown radarr" id="radarr-sel-${n}" title="Choose Radarr server">${opts}</select>` +
-              `<button class="queue-radarr-btn" id="radarr-btn-${n}-0" onclick="sendToRadarr(${n}, ${i.tmdb_id}, '${i.imdb_id || ''}', '${safeTitle}', ${i.year || 0}, parseInt(document.getElementById('radarr-sel-${n}').value))">📥</button></span>`;
+            actionHtml = `<span class="arr-dropdown-wrap"><select class="arr-dropdown radarr" id="radarr-sel-${n}" title="Choose Radarr server">${opts}</select>` +
+              `<button style="background:none;border:1px solid var(--orange);color:var(--orange);padding:2px 7px;border-radius:4px;cursor:pointer;font-size:0.72rem;white-space:nowrap;" id="radarr-btn-${n}-0" onclick="sendToRadarr(${n}, ${i.tmdb_id}, '${i.imdb_id || ''}', '${safeTitle}', ${i.year || 0}, parseInt(document.getElementById('radarr-sel-${n}').value))">📥</button></span>`;
           } else {
-            actionBtn = `<button class="queue-radarr-btn" id="radarr-btn-${n}-0" onclick="sendToRadarr(${n}, ${i.tmdb_id}, '${i.imdb_id || ''}', '${safeTitle}', ${i.year || 0}, 0)">📥 Radarr</button>`;
+            actionHtml = `<button style="background:none;border:1px solid var(--orange);color:var(--orange);padding:2px 7px;border-radius:4px;cursor:pointer;font-size:0.72rem;white-space:nowrap;" id="radarr-btn-${n}-0" onclick="sendToRadarr(${n}, ${i.tmdb_id}, '${i.imdb_id || ''}', '${safeTitle}', ${i.year || 0}, 0)">📥 Radarr</button>`;
           }
         } else if (!inLib && i.type === 'show') {
           if (_sonarrServers.length > 1) {
             const opts = _sonarrServers.map((s, si) =>
               `<option value="${si}">${esc(s.quality_profile_name || s.name)}</option>`
             ).join('');
-            actionBtn = `<span class="arr-dropdown-wrap"><select class="arr-dropdown sonarr" id="sonarr-sel-${n}" title="Choose Sonarr server">${opts}</select>` +
-              `<button class="queue-sonarr-btn" id="sonarr-btn-${n}-0" onclick="sendToSonarr(${n}, ${i.tvdb_id || 0}, '${i.imdb_id || ''}', '${safeTitle}', ${i.year || 0}, parseInt(document.getElementById('sonarr-sel-${n}').value))">📥</button></span>`;
+            actionHtml = `<span class="arr-dropdown-wrap"><select class="arr-dropdown sonarr" id="sonarr-sel-${n}" title="Choose Sonarr server">${opts}</select>` +
+              `<button style="background:none;border:1px solid var(--orange);color:var(--orange);padding:2px 7px;border-radius:4px;cursor:pointer;font-size:0.72rem;white-space:nowrap;" id="sonarr-btn-${n}-0" onclick="sendToSonarr(${n}, ${i.tvdb_id || 0}, '${i.imdb_id || ''}', '${safeTitle}', ${i.year || 0}, parseInt(document.getElementById('sonarr-sel-${n}').value))">📥</button></span>`;
           } else {
-            actionBtn = `<button class="queue-sonarr-btn" id="sonarr-btn-${n}-0" onclick="sendToSonarr(${n}, ${i.tvdb_id || 0}, '${i.imdb_id || ''}', '${safeTitle}', ${i.year || 0}, 0)">📥 Sonarr</button>`;
+            actionHtml = `<button style="background:none;border:1px solid var(--orange);color:var(--orange);padding:2px 7px;border-radius:4px;cursor:pointer;font-size:0.72rem;white-space:nowrap;" id="sonarr-btn-${n}-0" onclick="sendToSonarr(${n}, ${i.tvdb_id || 0}, '${i.imdb_id || ''}', '${safeTitle}', ${i.year || 0}, 0)">📥 Sonarr</button>`;
           }
         } else if (inLib && i.emby_item_id) {
-          actionBtn = `<span style="display:inline-flex;gap:4px;"><button class="btn btn-sm" style="background:none;border:1px solid var(--accent);color:var(--accent);padding:2px 7px;border-radius:4px;font-size:0.72rem;white-space:nowrap;cursor:pointer;" onclick="createPartyFromQueue('${i.emby_item_id}', '${safeTitle}')">🎉 Party</button><button class="btn btn-sm" style="background:none;border:1px solid var(--green);color:var(--green);padding:2px 7px;border-radius:4px;font-size:0.72rem;white-space:nowrap;cursor:pointer;" onclick="pickDeviceAndPlay('${i.emby_item_id}', 0)">▶ Play</button></span>`;
+          actionHtml = `<button style="background:none;border:1px solid var(--blue);color:var(--blue);padding:2px 7px;border-radius:4px;cursor:pointer;font-size:0.72rem;white-space:nowrap;" onclick="createPartyFromQueue('${i.emby_item_id}', '${safeTitle}')">🎉 Party</button><button style="background:none;border:1px solid var(--green);color:var(--green);padding:2px 7px;border-radius:4px;cursor:pointer;font-size:0.72rem;white-space:nowrap;" onclick="pickDeviceAndPlay('${i.emby_item_id}', 0)">▶ Play</button>`;
         }
 
         // Block button
         const blockBtn = i.simkl_id
-          ? `<button class="queue-block-btn" title="Never show again" onclick="blockQueueItem('${i.simkl_id}', '${safeTitle}', '${i.type || ''}')">✕</button>`
+          ? `<button class="btn-block" title="Never show again" onclick="blockQueueItem('${i.simkl_id}', '${safeTitle}', '${i.type || ''}')">✕</button>`
           : '';
 
-        return `<tr id="queue-row-${n}">
-          <td style="color:var(--text-dim);font-size:0.78rem;">${n + 1}</td>
-          <td><span class="${titleClass}">${esc(i.title)}</span>${yearStr}${rating}${newBadge}${imdbLink}${dlInline}</td>
-          <td class="queue-source"><span class="source-tag source-${i.source}">${esc(queueSourceLabel(i.source))}</span></td>
-          <td class="queue-score">${i.score}</td>
-          <td>${actionBtn}</td>
-          <td>${blockBtn}</td>
-        </tr>`;
-      }).join('') +
-      '</tbody></table>';
+        return `<div class="q-row" id="queue-row-${n}">
+          <div class="q-info">
+            <div class="${titleClass}">${emoji} ${esc(i.title)}${yearStr}${newBadge}${imdbLink}</div>
+            ${ratingsHtml}${dlInline}
+          </div>
+          <span class="q-source src-${i.source}">${esc(queueSourceLabel(i.source))}</span>
+          <span class="q-score">${i.score}</span>
+          <div class="q-action">${actionHtml}</div>
+          ${blockBtn}
+        </div>`;
+      }).join('');
 
     // Transition to realtime mode if any downloads are active
     // (skip when called from _patchProgress to prevent re-entry loop)
@@ -992,7 +1006,7 @@ function _formatEta(isoStr) {
 function toggleAiring() {
   const panel = document.getElementById('airingPanel');
   const btn = document.getElementById('btnToggleAiring');
-  if (panel.style.display === 'none') {
+  if (getComputedStyle(panel).display === 'none') {
     panel.style.display = 'block';
     btn.textContent = 'Hide Airing Soon ▴';
     viewAiring();
@@ -1042,12 +1056,7 @@ async function viewAiring() {
       return;
     }
 
-    // ── Main airing table ──
-    // Movies belong in the top section only while their cinema release is
-    // still ahead. Once the theatrical date has passed — or if there was
-    // never one — the film lives in the Upcoming Digital / Physical
-    // Releases section below instead. Digital/physical dates don't affect
-    // this: a film can legitimately appear in both sections.
+    // ── Main airing items ──
     const _todayISO = new Date().toISOString().slice(0, 10);
     const mainItems = items.filter(i => {
       if (i.media_type !== 'movie') return true;
@@ -1055,150 +1064,144 @@ async function viewAiring() {
       return String(i.theatrical_release).slice(0, 10) >= _todayISO;
     });
     if (mainItems.length > 0) {
-    html += '<table class="queue-table" id="airingMainTable"><thead><tr>' +
-      '<th>Title</th><th style="width:70px;">S/E</th><th style="width:70px;">Airs</th><th style="width:90px;">Status</th><th style="width:70px;"></th>' +
-      '</tr></thead><tbody>' +
-      mainItems.map((i, idx) => {
+    html += mainItems.map((i, idx) => {
+        const emoji = i.media_type === 'movie' ? '🎬' : '📺';
         const epNum = (i.season != null && i.episode != null) ? `S${String(i.season).padStart(2,'0')}E${String(i.episode).padStart(2,'0')}` : '—';
-        let se = i.media_type === 'movie'
-          ? '<span style="color:var(--text-dim);">movie</span>'
-          : epNum;
-        let rowClass = '';
-        if (i.is_premiere && i.media_type !== 'movie') {
-          rowClass = 'airing-premiere-row';
-        }
+        const se = i.media_type === 'movie' ? '<span style="color:var(--text-dim);">movie</span>' : epNum;
+        let rowClass = 'a-row';
+        if (i.is_premiere && i.media_type !== 'movie') rowClass += ' premiere';
+        if (i.is_finale) rowClass += ' finale';
         const days = i.days_until_air;
         const inStr = days == null ? '—' : (days === 0 ? 'today' : days === 1 ? 'tomorrow' : `${days}d`);
+        const airsClass = days === 0 ? ' today' : days === 1 ? ' tomorrow' : '';
 
-        // Format air date as DD Mon for premiere display
-        const fmtAirDD = (d) => { if (!d) return ''; try { const dt = new Date(d.length === 10 ? d + 'T00:00:00' : d); return dt.toLocaleDateString('en-GB', {day:'numeric',month:'short'}); } catch(e) { return ''; } };
-
-        // Build title cell with inline premiere label + air date
-        let titleCell = (i.title || '').replace(/</g,'&lt;');
+        // Build title with event labels
+        let titleHtml = esc(i.title || '');
         if (i.is_premiere && i.media_type !== 'movie') {
-          titleCell += ` — <span style="color:var(--orange);font-weight:700;">Premiere</span>`;
-          const airDD = fmtAirDD(i.air_date);
-          if (airDD) titleCell += ` <span style="color:var(--text-dim);font-size:0.72rem;">${airDD}</span>`;
-          if (i.episode_title) {
-            titleCell += ` : <span style="color:var(--text-dim);font-size:0.78rem;">${i.episode_title.replace(/</g,'&lt;')}</span>`;
-          }
+          titleHtml += '<span class="a-event event-premiere">Premiere</span>';
         } else if (i.is_finale) {
-          titleCell += ` — <span style="color:var(--red);font-weight:700;">🏁 Finale</span>`;
-          if (i.episode_title) {
-            titleCell += ` : <span style="color:var(--text-dim);font-size:0.78rem;">${i.episode_title.replace(/</g,'&lt;')}</span>`;
-          }
-        } else if (i.episode_title) {
-          titleCell += ` <span style="color:var(--text-dim);font-size:0.78rem;">— ${i.episode_title.replace(/</g,'&lt;')}</span>`;
+          titleHtml += '<span class="a-event event-finale">🏁 Finale</span>';
         }
-        let binge = '';
-        if (i.binge_plan && i.is_finale) {
-          const bp = i.binge_plan;
-          if (bp.status === 'caught_up') {
-            binge = '<div style="font-size:0.72rem;color:var(--green);margin-top:2px;">✓ All caught up</div>';
-          } else {
-            const diffColor = bp.difficulty === 'easy' ? 'var(--green)' : bp.difficulty === 'moderate' ? 'var(--orange)' : 'var(--red)';
-            binge = `<div style="font-size:0.72rem;color:${diffColor};margin-top:2px;">📺 ${bp.message}</div>`;
-          }
+        if (i.episode_title) {
+          titleHtml += `<span class="a-eptitle">— "${esc(i.episode_title)}"</span>`;
         }
-        // Movie release dates — every movie left in this table has a future
-        // cinema date (that's the filter above), so always show it. Home
-        // release dates are deliberately not shown here; they live in the
-        // Upcoming Digital / Physical Releases section.
-        let releaseDates = '';
-        if (i.media_type === 'movie' && i.theatrical_release) {
-          releaseDates = `<div style="font-size:0.72rem;color:var(--text-dim);margin-top:2px;">🎬 Cinema: ${fmtDate(i.theatrical_release)}</div>`;
-        }
-        // Streaming service logos
+        // Streaming service logos inline
         let streamBadges = '';
         if (i.streaming_services && i.streaming_services.length > 0) {
           const badges = i.streaming_services.map(s => {
             if (s.logo_url) {
-              return `<img src="${s.logo_url}" alt="${esc(s.name)}" title="${esc(s.name)}" style="height:20px;width:20px;border-radius:4px;vertical-align:middle;background:#222;padding:1px;">`;
+              return `<img src="${s.logo_url}" alt="${esc(s.name)}" title="${esc(s.name)}" class="stream-logo" style="background:#222;padding:1px;">`;
             }
-            return `<span style="font-size:0.68rem;color:#ccc;background:#333;padding:2px 6px;border-radius:4px;vertical-align:middle;white-space:nowrap;">${esc(s.name)}</span>`;
-          }).join(' ');
-          streamBadges = `<span style="margin-left:8px;display:inline-flex;gap:4px;align-items:center;vertical-align:middle;">${badges}</span>`;
+            return `<span style="font-size:0.65rem;color:#ccc;background:#333;padding:1px 5px;border-radius:3px;">${esc(s.name)}</span>`;
+          }).join('');
+          streamBadges = `<span class="stream-badges">${badges}</span>`;
         }
-        // Status column: Imported / In Radarr / In Sonarr badge
-        // Check sonarr import status first (highest priority for shows)
+        // Binge plan
+        let binge = '';
+        if (i.binge_plan && i.is_finale) {
+          const bp = i.binge_plan;
+          if (bp.status === 'caught_up') {
+            binge = '<div class="binge-plan" style="color:var(--green);">✓ All caught up</div>';
+          } else {
+            const diffColor = bp.difficulty === 'easy' ? 'var(--green)' : bp.difficulty === 'moderate' ? 'var(--orange)' : 'var(--red)';
+            binge = `<div class="binge-plan" style="color:${diffColor};">📺 ${esc(bp.message)}</div>`;
+          }
+        }
+        // Movie release dates
+        let releaseDates = '';
+        if (i.media_type === 'movie' && i.theatrical_release) {
+          releaseDates = `<div style="font-size:0.72rem;color:var(--text-dim);margin-top:2px;">🎬 Cinema: ${fmtDate(i.theatrical_release)}</div>`;
+        }
+        // Status badge
         let statusBadge = '';
         const importKey = i.tvdb_id && i.season != null && i.episode != null
           ? `${i.tvdb_id}:S${i.season}E${i.episode}` : '';
         if (importKey && sonarrImported[importKey]) {
-          statusBadge = '<span class="queue-badge watched" style="background:rgba(61,154,86,0.15);color:var(--green);border-color:var(--green);">Imported</span>';
+          statusBadge = '<span class="status-badge status-imported">Imported</span>';
         } else if (i.media_type === 'movie') {
-          if (i.in_library) {
-            statusBadge = '<span class="queue-badge unwatched">in library</span>';
-          } else if (i.tmdb_id && arrRadarr[i.tmdb_id]) {
-            statusBadge = `<span class="arr-in-badge">In ${esc(arrRadarr[i.tmdb_id])}</span>`;
-          }
+          if (i.in_library) statusBadge = '<span class="status-badge status-lib">in library</span>';
+          else if (i.tmdb_id && arrRadarr[i.tmdb_id]) statusBadge = `<span class="status-badge status-arr">In ${esc(arrRadarr[i.tmdb_id])}</span>`;
         } else {
-          if (i.tvdb_id && arrSonarr[i.tvdb_id]) {
-            statusBadge = `<span class="arr-in-badge">In ${esc(arrSonarr[i.tvdb_id])}</span>`;
-          } else if (i.in_library) {
-            statusBadge = '<span class="queue-badge unwatched">in library</span>';
-          }
+          if (i.tvdb_id && arrSonarr[i.tvdb_id]) statusBadge = `<span class="status-badge status-arr">In ${esc(arrSonarr[i.tvdb_id])}</span>`;
+          else if (i.in_library) statusBadge = '<span class="status-badge status-lib">in library</span>';
         }
-        // Action column: send to arr buttons (only for items not already in arr)
+        // Action buttons
         let actionBtn = '';
-        if (i.media_type === 'movie' && !i.in_library && !(i.tmdb_id && arrRadarr[i.tmdb_id])) {
-          if (i.tmdb_id) {
-            const safeTitle = esc(i.title || '').replace(/'/g, '&#39;');
-            actionBtn = `<button class="queue-radarr-btn" id="radarr-btn-${2000 + idx}-0" onclick="sendToRadarr(${2000 + idx}, ${i.tmdb_id || 0}, '${i.imdb_id || ''}', '${safeTitle}', ${i.year || 0}, 0)">📥 Radarr</button>`;
-          }
-        } else if (i.media_type === 'show' && !i.in_library && !(i.tvdb_id && arrSonarr[i.tvdb_id])) {
-          if (i.is_premiere) {
-            const safeTitle = esc(i.title || '').replace(/'/g, '&#39;');
-            actionBtn = `<button class="queue-sonarr-btn" id="sonarr-btn-${1000 + idx}-0" onclick="sendToSonarr(${1000 + idx}, ${i.tvdb_id || 0}, '${i.imdb_id || ''}', '${safeTitle}', ${i.year || 0}, 0)">📥 Sonarr</button>`;
-          }
+        if (i.media_type === 'movie' && !i.in_library && !(i.tmdb_id && arrRadarr[i.tmdb_id]) && i.tmdb_id) {
+          const safeTitle = esc(i.title || '').replace(/'/g, '&#39;');
+          actionBtn = `<button style="background:none;border:1px solid var(--orange);color:var(--orange);padding:2px 7px;border-radius:4px;cursor:pointer;font-size:0.72rem;white-space:nowrap;" id="radarr-btn-${2000 + idx}-0" onclick="sendToRadarr(${2000 + idx}, ${i.tmdb_id || 0}, '${i.imdb_id || ''}', '${safeTitle}', ${i.year || 0}, 0)">📥 Radarr</button>`;
+        } else if (i.media_type === 'show' && !i.in_library && !(i.tvdb_id && arrSonarr[i.tvdb_id]) && i.is_premiere) {
+          const safeTitle = esc(i.title || '').replace(/'/g, '&#39;');
+          actionBtn = `<button style="background:none;border:1px solid var(--orange);color:var(--orange);padding:2px 7px;border-radius:4px;cursor:pointer;font-size:0.72rem;white-space:nowrap;" id="sonarr-btn-${1000 + idx}-0" onclick="sendToSonarr(${1000 + idx}, ${i.tvdb_id || 0}, '${i.imdb_id || ''}', '${safeTitle}', ${i.year || 0}, 0)">📥 Sonarr</button>`;
         }
-        return `<tr class="${rowClass}" data-media-type="${i.media_type}">
-          <td>${titleCell}${streamBadges}${binge}${releaseDates}</td>
-          <td class="queue-source">${se}</td>
-          <td>${inStr}</td>
-          <td>${statusBadge}</td>
-          <td>${actionBtn}</td>
-        </tr>`;
-      }).join('') +
-      '</tbody></table>';
+        return `<div class="${rowClass}" data-media-type="${i.media_type}">
+          <div class="q-info">
+            <div class="q-title">${emoji} ${titleHtml}${streamBadges}</div>
+            ${binge}${releaseDates}
+          </div>
+          <span class="a-ep">${se}</span>
+          <span class="a-airs${airsClass}">${inStr}</span>
+          <div class="a-status">${statusBadge}</div>
+          <div class="q-action" style="justify-content:center;">${actionBtn}</div>
+        </div>`;
+      }).join('');
     }
 
-    // ── Upcoming Digital / Physical Releases (missing in Radarr) ──
+    // ── Upcoming Digital / Physical Releases ──
     if (homeReleases.length > 0) {
-      html += `<div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--surface-hover);">
-        <h4 style="font-size:0.85rem;margin:0 0 8px;">💿 Upcoming Digital / Physical Releases</h4>
-        <table class="queue-table"><thead><tr>
-          <th>Title</th><th style="width:150px;">Digital</th><th style="width:150px;">Physical</th>
-        </tr></thead><tbody>` +
-        homeReleases.map(m => {
-          const title = (m.title || '').replace(/</g, '&lt;');
-          const digital = m.digital_release ? fmtDate(m.digital_release) : '—';
-          const physical = m.physical_release ? fmtDate(m.physical_release) : '—';
-          const daysStr = m.days_until == null ? '' : (m.days_until === 0 ? 'today' : m.days_until === 1 ? 'tomorrow' : `${m.days_until}d`);
-          const digitalCell = m.digital_release
-            ? `${digital} <span style="opacity:0.5;font-size:0.72rem;">${m.digital_release && m.days_until != null && m.digital_release <= (m.physical_release || '9') ? daysStr : ''}</span>`
-            : '—';
-          const physicalCell = m.physical_release
-            ? `${physical} <span style="opacity:0.5;font-size:0.72rem;">${m.physical_release && m.days_until != null && (m.physical_release <= (m.digital_release || '9')) ? daysStr : ''}</span>`
-            : '—';
-          // Streaming logos
+      html += '<div class="section-divider">📦 Upcoming Digital / Physical Releases</div>';
+      html += homeReleases.map(m => {
+          const title = esc(m.title || '');
+          const yearStr = m.year ? `<span class="q-year">(${m.year})</span>` : '';
+          const digital = m.digital_release ? fmtDate(m.digital_release) : null;
+          const physical = m.physical_release ? fmtDate(m.physical_release) : null;
+          // Determine nearest release type
+          let relType = '';
+          let relDate = '';
+          if (digital && physical) {
+            if (m.digital_release <= m.physical_release) {
+              relType = '<span class="hr-type hr-digital">Digital</span>';
+              relDate = `<span class="hr-date" style="margin-left:4px;">${digital}</span>`;
+            } else {
+              relType = '<span class="hr-type hr-physical">Physical</span>';
+              relDate = `<span class="hr-date" style="margin-left:4px;">${physical}</span>`;
+            }
+          } else if (digital) {
+            relType = '<span class="hr-type hr-digital">Digital</span>';
+            relDate = `<span class="hr-date" style="margin-left:4px;">${digital}</span>`;
+          } else if (physical) {
+            relType = '<span class="hr-type hr-physical">Physical</span>';
+            relDate = `<span class="hr-date" style="margin-left:4px;">${physical}</span>`;
+          }
+          // Streaming logos inline
           let streamLogos = '';
           if (m.streaming_services && m.streaming_services.length > 0) {
             const logos = m.streaming_services.map(s => {
               if (s.logo_url) {
-                return `<img src="${s.logo_url}" alt="${esc(s.name)}" title="${esc(s.name)}" style="height:18px;width:18px;border-radius:3px;vertical-align:middle;background:#222;padding:1px;">`;
+                return `<img src="${s.logo_url}" alt="${esc(s.name)}" title="${esc(s.name)}" class="stream-logo" style="background:#222;padding:1px;">`;
               }
               return `<span style="font-size:0.65rem;color:#ccc;background:#333;padding:1px 5px;border-radius:3px;">${esc(s.name)}</span>`;
-            }).join(' ');
-            streamLogos = ` <span style="display:inline-flex;gap:3px;align-items:center;margin-left:4px;">${logos}</span>`;
+            }).join('');
+            streamLogos = `<span class="stream-badges">${logos}</span>`;
           }
-          return `<tr>
-            <td>${title}${streamLogos}</td>
-            <td style="font-size:0.8rem;white-space:nowrap;">${digitalCell}</td>
-            <td style="font-size:0.8rem;white-space:nowrap;">${physicalCell}</td>
-          </tr>`;
-        }).join('') +
-        '</tbody></table></div>';
+          // Status
+          let statusBadge = '';
+          if (m.tmdb_id && arrRadarr[m.tmdb_id]) {
+            statusBadge = `<span class="status-badge status-arr">In ${esc(arrRadarr[m.tmdb_id])}</span>`;
+          }
+          // Action
+          let actionBtn = '';
+          if (m.tmdb_id && !arrRadarr[m.tmdb_id]) {
+            const safeTitle = esc(m.title || '').replace(/'/g, '&#39;');
+            actionBtn = `<button class="btn-sm btn-radarr" style="font-size:0.65rem;" onclick="sendToRadarr(${3000 + homeReleases.indexOf(m)}, ${m.tmdb_id || 0}, '${m.imdb_id || ''}', '${safeTitle}', ${m.year || 0}, 0)">📥 Radarr</button>`;
+          }
+          return `<div class="hr-row">
+            <div class="q-info"><div class="q-title">🎬 ${title}${yearStr}${streamLogos}</div></div>
+            <div>${relType}${relDate}</div>
+            <div class="a-status">${statusBadge}</div>
+            <div class="q-action" style="justify-content:center;">${actionBtn}</div>
+          </div>`;
+        }).join('');
     }
 
     el.innerHTML = html;
@@ -1208,11 +1211,23 @@ async function viewAiring() {
 }
 
 function filterAiring(type) {
-  document.querySelectorAll('.airing-filter-btn').forEach(b => b.classList.remove('active'));
-  document.getElementById(type === 'show' ? 'airingFilterTV' : type === 'movie' ? 'airingFilterMovie' : 'airingFilterAll').classList.add('active');
+  /* Update pill buttons */
+  document.querySelectorAll('#airingFilters .ov-pill, .airing-filter-btn').forEach(b => b.classList.remove('active'));
+  const pills = document.querySelectorAll('#airingFilters .ov-pill');
+  pills.forEach(p => { if (
+    (type === 'all' && p.textContent.trim() === 'All') ||
+    (type === 'show' && p.textContent.includes('TV')) ||
+    (type === 'movie' && p.textContent.includes('Movies'))
+  ) p.classList.add('active'); });
+  /* Filter rows — works for both table rows and .a-row divs */
   const table = document.getElementById('airingMainTable');
-  if (!table) return;
-  table.querySelectorAll('tbody tr').forEach(row => {
+  if (table) {
+    table.querySelectorAll('tbody tr').forEach(row => {
+      if (type === 'all') { row.style.display = ''; return; }
+      row.style.display = row.getAttribute('data-media-type') === type ? '' : 'none';
+    });
+  }
+  document.querySelectorAll('#airingTable .a-row').forEach(row => {
     if (type === 'all') { row.style.display = ''; return; }
     row.style.display = row.getAttribute('data-media-type') === type ? '' : 'none';
   });
@@ -1398,7 +1413,7 @@ async function runWatchlistSync() {
 function toggleAudit() {
   const panel = document.getElementById('auditPanel');
   const btn = document.getElementById('btnToggleAudit');
-  if (panel.style.display === 'none') {
+  if (getComputedStyle(panel).display === 'none') {
     panel.style.display = 'block';
     btn.textContent = 'Hide Audit ▴';
     runAudit();
@@ -1692,7 +1707,7 @@ async function clearAllDismissals() {
 function toggleDrift() {
   const panel = document.getElementById('driftPanel');
   const btn = document.getElementById('btnToggleDrift');
-  if (panel.style.display === 'none') {
+  if (getComputedStyle(panel).display === 'none') {
     panel.style.display = 'block';
     btn.textContent = 'Hide Drift ▴';
     viewDrift();
@@ -1841,10 +1856,10 @@ async function dashboardPoll() {
     const entries = (d.activity || []).filter(e => !e.msg.startsWith('Webhook received') && !e.msg.includes('_UNPACK_') && !e.msg.toLowerCase().includes('unpack'));
     const el = document.getElementById('globalLog');
     if (el) {
-      const clientEntries = el.querySelectorAll('.entry.client-event');
+      const clientEntries = el.querySelectorAll('.log-entry.client-event');
       const clientHtml = Array.from(clientEntries).map(e => e.outerHTML).join('');
       if (!entries.length && !clientHtml) {
-        el.innerHTML = '<div class="entry" style="color:var(--text-dim);">No activity yet</div>';
+        el.innerHTML = '<div class="log-entry" style="color:var(--text-dim);">No activity yet</div>';
       } else {
         const apiHtml = entries.map(e => {
           let icon = '•';
@@ -1868,17 +1883,36 @@ async function dashboardPoll() {
           else if (m.includes('cache') || m.includes('Cache')) icon = '💾';
           else if (e.cat === 'simkl') icon = '🔄';
           else if (e.cat === 'webhook') icon = '📡';
-          let cls = '';
-          // Category-based colouring (from backend category field)
-          if (e.cat === 'play-start') cls = 'play-start';
-          else if (e.cat === 'play-stop') cls = m.includes('Sync error') ? 'err' : 'play-stop';
-          else if (e.cat === 'library-movie') cls = 'lib-movie';
-          else if (e.cat === 'library-episode') cls = 'lib-episode';
-          else if (m.includes('Synced to MDBList')) cls = 'mdblist';
-          else if (m.startsWith('✓ Simkl scrobbled') || m.includes('Synced to Simkl')) cls = 'simkl-ok';
-          else if (m.startsWith('✓')) cls = 'ok';
-          else if (m.startsWith('✗') || m.startsWith('⚠')) cls = 'err';
-          return `<div class="entry ${cls}"><span style="opacity:0.45;font-size:0.78rem;">${e.ts.split(' ')[1]}</span>  ${icon} ${esc(m)}</div>`;
+          // Map category to stripe colour class
+          let stripe = '';
+          if (e.cat === 'play-start') stripe = 'cat-play';
+          else if (e.cat === 'play-stop') stripe = m.includes('Sync error') ? 'cat-error' : 'cat-play';
+          else if (e.cat === 'library-movie' || e.cat === 'library-episode') stripe = 'cat-library';
+          else if (m.includes('Synced to MDBList')) stripe = 'cat-sync';
+          else if (m.startsWith('✓ Simkl scrobbled') || m.includes('Synced to Simkl')) stripe = 'cat-sync';
+          else if (m.startsWith('✓')) stripe = 'cat-ok';
+          else if (m.startsWith('✗') || m.startsWith('⚠')) stripe = 'cat-error';
+          else if (e.cat === 'simkl') stripe = 'cat-sync';
+          else if (e.cat === 'webhook') stripe = 'cat-webhook';
+          else if (m.includes('Queue') || m.includes('queue')) stripe = 'cat-queue';
+          else if (m.includes('universe') || m.includes('Universe')) stripe = 'cat-discovery';
+          else if (m.includes('ML') || m.includes('Train') || m.includes('predict')) stripe = 'cat-ml';
+          // Build tags from category
+          let tag = '';
+          if (e.cat) {
+            const tagMap = {
+              'play-start': 'play', 'play-stop': 'play',
+              'library-movie': 'library', 'library-episode': 'library',
+              'simkl': 'simkl', 'webhook': 'webhook'
+            };
+            const tagLabel = tagMap[e.cat] || '';
+            if (tagLabel) tag = `<span class="log-tag">${tagLabel}</span>`;
+          }
+          return `<div class="log-entry ${stripe}">
+            <span class="log-cat-stripe"></span>
+            <span class="log-time">${e.ts.split(' ')[1]}</span>
+            <span class="log-msg">${icon} ${esc(m)}${tag}</span>
+          </div>`;
         }).join('');
         el.innerHTML = clientHtml + apiHtml;
       }
@@ -1903,7 +1937,7 @@ let _continueLoaded = false;
 async function toggleContinue() {
   const panel = document.getElementById('continuePanel');
   const btn = document.getElementById('btnToggleContinue');
-  if (panel.style.display === 'none') {
+  if (getComputedStyle(panel).display === 'none') {
     panel.style.display = 'block';
     btn.textContent = 'Hide Paused ▴';
     if (!_continueLoaded) await loadContinueWatching();
@@ -2303,7 +2337,7 @@ let _availLoaded = false;
 async function toggleAvailability() {
   const panel = document.getElementById('availPanel');
   const btn = document.getElementById('btnToggleAvail');
-  if (panel.style.display === 'none') {
+  if (getComputedStyle(panel).display === 'none') {
     panel.style.display = 'block';
     btn.textContent = 'Hide Status ▴';
     if (!_availLoaded) await loadAvailability();
@@ -2614,19 +2648,25 @@ function init() {
       else if (e.cat === 'simkl') icon = '🔄';
       else if (e.cat === 'webhook') icon = '📡';
       const ts = (e.ts || '').split(' ')[1] || '';
-      let cls = '';
-      if (e.cat === 'play-start') cls = 'play-start';
-      else if (e.cat === 'play-stop') cls = m.includes('Sync error') ? 'err' : 'play-stop';
-      else if (e.cat === 'library-movie') cls = 'lib-movie';
-      else if (e.cat === 'library-episode') cls = 'lib-episode';
-      else if (m.includes('Synced to MDBList')) cls = 'mdblist';
-      else if (m.startsWith('✓ Simkl scrobbled') || m.includes('Synced to Simkl')) cls = 'simkl-ok';
-      else if (m.startsWith('✓')) cls = 'ok';
-      else if (m.startsWith('✗') || m.startsWith('⚠')) cls = 'err';
+      let stripe = '';
+      if (e.cat === 'play-start') stripe = 'cat-play';
+      else if (e.cat === 'play-stop') stripe = m.includes('Sync error') ? 'cat-error' : 'cat-play';
+      else if (e.cat === 'library-movie' || e.cat === 'library-episode') stripe = 'cat-library';
+      else if (m.includes('Synced to MDBList')) stripe = 'cat-sync';
+      else if (m.startsWith('✓ Simkl scrobbled') || m.includes('Synced to Simkl')) stripe = 'cat-sync';
+      else if (m.startsWith('✓')) stripe = 'cat-ok';
+      else if (m.startsWith('✗') || m.startsWith('⚠')) stripe = 'cat-error';
+      else if (e.cat === 'simkl') stripe = 'cat-sync';
+      else if (e.cat === 'webhook') stripe = 'cat-webhook';
+      let tag = '';
+      if (e.cat) {
+        const tagMap = { 'play-start':'play','play-stop':'play','library-movie':'library','library-episode':'library','simkl':'simkl','webhook':'webhook' };
+        if (tagMap[e.cat]) tag = `<span class="log-tag">${tagMap[e.cat]}</span>`;
+      }
       const div = document.createElement('div');
-      div.className = 'entry ' + cls;
-      div.innerHTML = `<span style="opacity:0.45;font-size:0.78rem;">${ts}</span>  ${icon} ${esc(m)}`;
-      el.insertBefore(div, el.querySelector('.entry:not(.client-event)'));
+      div.className = 'log-entry ' + stripe;
+      div.innerHTML = `<span class="log-cat-stripe"></span><span class="log-time">${ts}</span><span class="log-msg">${icon} ${esc(m)}${tag}</span>`;
+      el.insertBefore(div, el.querySelector('.log-entry:not(.client-event)'));
     });
   } catch(_e) {}
 }

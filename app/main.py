@@ -477,6 +477,7 @@ async def dashboard(request: Request):
         for key, enabled in toggles.items():
             html = html.replace(f"__BADGE_{key}__", "badge-on" if enabled else "badge-off")
             html = html.replace(f"__STATUS_{key}__", "ON" if enabled else "OFF")
+            html = html.replace(f"__DOT_{key}__", "active" if enabled else "idle")
         html = html.replace("__WATCH_PARTY_BOOL__", "true" if settings.enable_watch_party else "false")
 
         return _HTMLResponse(html)
