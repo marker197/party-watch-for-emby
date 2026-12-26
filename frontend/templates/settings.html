@@ -436,6 +436,27 @@
       </div>
     </div>
 
+    <!-- Display Name Source -->
+    <div class="section">
+      <h2>👤 Display Name</h2>
+      <p style="color:var(--text-dim);font-size:0.82rem;margin-bottom:12px;">
+        Choose which profile name to show in hero sections, stats, and greetings across the suite.
+        The user selector dropdown always shows your Emby login.
+      </p>
+      <div class="form-group" style="margin-bottom:14px;">
+        <label class="label">Name Source</label>
+        <div style="display:flex;gap:10px;align-items:center;">
+          <select id="displayNameSource" style="width:200px;background:var(--surface-hover);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:7px 10px;font-size:0.85rem;">
+            <option value="emby">Emby Login</option>
+            <option value="simkl">Simkl Profile</option>
+            <option value="mdblist">MDBList Profile</option>
+          </select>
+          <span id="displayNamePreview" style="color:var(--text-dim);font-size:0.82rem;"></span>
+        </div>
+      </div>
+      <button class="btn btn-blue" id="saveDisplayName" style="width:100%;margin-top:12px;" onclick="saveDisplayNameSource()">💾 Save Display Name</button>
+    </div>
+
     <!-- Emby Credentials -->
     <div class="section">
       <h2>📺 Emby Configuration <span id="badgeEmby" class="conn-badge unknown" onclick="refreshStatus()" title="Click to refresh"><span class="dot"></span> Checking…</span></h2>
@@ -1104,6 +1125,7 @@
       loadWatchlistSyncSettings();
       loadQueueSettings();
       loadRewatchSettings();
+      loadDisplayNameSource();
       loadCollectionAuto();
       loadTmdbSettings();
       loadMdblistSettings();
@@ -2865,6 +2887,46 @@
     }
 
     // ═══════════════════════════════════════════════════════════════════
+    // Display Name Source
+    // ═══════════════════════════════════════════════════════════════════
+
+    async function loadDisplayNameSource() {
+      try {
+        if (!currentUserId) return;
+        const r = await fetch(`/api/settings/${currentUserId}/display-name`);
+        const d = await r.json();
+        document.getElementById('displayNameSource').value = d.source || 'emby';
+        updateDisplayNamePreview();
+      } catch(e) { console.error('loadDisplayNameSource failed:', e); }
+    }
+
+    function updateDisplayNamePreview() {
+      const src = document.getElementById('displayNameSource').value;
+      const preview = document.getElementById('displayNamePreview');
+      const labels = { emby: 'Emby login name', simkl: 'Simkl profile name', mdblist: 'MDBList profile name' };
+      preview.textContent = `Using: ${labels[src] || src}`;
+    }
+
+    // Update preview on change
+    document.getElementById('displayNameSource')?.addEventListener('change', updateDisplayNamePreview);
+
+    async function saveDisplayNameSource() {
+      try {
+        if (!currentUserId) return;
+        const source = document.getElementById('displayNameSource').value;
+        const r = await fetch(`/api/settings/${currentUserId}/display-name`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source }),
+        });
+        if (r.ok) {
+          const btn = document.getElementById('saveDisplayName');
+          btn.textContent = '✅ Saved!';
+          setTimeout(() => { btn.textContent = '💾 Save Display Name'; }, 2000);
+        }
+      } catch(e) { console.error('saveDisplayNameSource failed:', e); }
+    }
+
     // Rewatch Recommender Settings
     // ═══════════════════════════════════════════════════════════════════
 

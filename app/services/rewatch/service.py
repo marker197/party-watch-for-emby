@@ -5,7 +5,7 @@ Suggests items the user has already watched and rated highly that are worth
 rewatching.  Scoring factors:
 
   - Base pool: items rated >= threshold (default 8), last watched > N months ago
-  - Seasonal boost: genre matched to current month
+  - Seasonal boost: genre OR title-keyword matched to current month
   - Anniversary boost: watched within ±7 days of today in a prior year
   - Staleness weight: longer since last watch = higher score (capped)
   - Decay for dismissed items
@@ -51,6 +51,37 @@ _SEASONAL_GENRES: dict[int, list[str]] = {
     11: ["war", "history", "western"],                  # November
     12: ["family", "animation", "comedy", "holiday", "christmas", "fantasy"],  # December
 }
+
+# Title-keyword fallback: catches seasonal films whose genres are too generic
+# (e.g. Die Hard = Action/Thriller but is undeniably a Christmas movie).
+# All keywords are matched case-insensitively against the item title.
+_SEASONAL_KEYWORDS: dict[int, list[str]] = {
+    2:  ["valentine"],
+    10: ["halloween", "nightmare on elm", "friday the 13th"],
+    12: ["christmas", "xmas", "santa", "grinch", "scrooge", "nutcracker",
+         "home alone", "die hard", "miracle on 34th", "elf", "polar express",
+         "muppet christmas", "jingle", "rudolph", "frosty", "nativity",
+         "it's a wonderful life", "wonderful life", "white christmas",
+         "bad santa", "krampus", "gremlins", "merry", "noel", "holiday"],
+}
+
+
+def _is_seasonal(title: str, genres: list[str], month: int) -> bool:
+    """Check if an item matches the current month's seasonal criteria.
+
+    Checks both genre list AND title keywords so films like Die Hard
+    (Action/Thriller) still get boosted in December.
+    """
+    seasonal_genres = _SEASONAL_GENRES.get(month, [])
+    if any(g in seasonal_genres for g in genres):
+        return True
+    # Fallback: keyword match against title
+    keywords = _SEASONAL_KEYWORDS.get(month, [])
+    if keywords:
+        title_lower = title.lower()
+        if any(kw in title_lower for kw in keywords):
+            return True
+    return False
 
 
 def _provider_id(provider_ids: dict, base: str) -> str:
@@ -197,13 +228,11 @@ class RewatchRecommender:
             except (ValueError, TypeError, KeyError):
                 pass
 
-            # Tag seasonal items
+            # Tag seasonal items (genre match OR title keyword match)
             c["is_seasonal"] = False
             if seasonal:
-                month = now.month
-                seasonal_genres = _SEASONAL_GENRES.get(month, [])
                 item_genres = [g.lower() for g in c.get("genres", [])]
-                if any(g in seasonal_genres for g in item_genres):
+                if _is_seasonal(c.get("title", ""), item_genres, now.month):
                     c["is_seasonal"] = True
 
             scored.append(c)
@@ -569,7 +598,7 @@ class RewatchRecommender:
                 item_type = "movie" if "movie" in rated else "show"
                 title = item.get("title", "Unknown")
                 year = item.get("year")
-                genres = item.get("genres", [])
+                genres = [g.lower() for g in item.get("genres", [])]
 
                 # Determine last watched date — try simkl_id first, then imdb fallback
                 lw = last_watched_by_simkl.get(simkl_id, "")
@@ -1242,12 +1271,10 @@ class RewatchRecommender:
         except (ValueError, TypeError, KeyError):
             pass
 
-        # Seasonal boost
+        # Seasonal boost (genre match OR title keyword match)
         if seasonal:
-            month = now.month
-            seasonal_genres = _SEASONAL_GENRES.get(month, [])
             item_genres = [g.lower() for g in c.get("genres", [])]
-            if any(g in seasonal_genres for g in item_genres):
+            if _is_seasonal(c.get("title", ""), item_genres, now.month):
                 score += self.WEIGHT_SEASONAL
 
         # Anniversary boost: watched within ±7 days of today in a prior year

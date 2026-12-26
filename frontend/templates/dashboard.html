@@ -1061,7 +1061,7 @@
 <script src="/static/js/csrf.js"></script>
 <script src="/static/js/user-select.js"></script>
 <link rel="stylesheet" href="/static/css/sidebar.css">
-<link rel="stylesheet" href="/static/css/hero.css?v=132">
+<link rel="stylesheet" href="/static/css/hero.css?v=141">
 </head>
 <body>
 <script>if(localStorage.getItem('suite-theme')==='light')document.body.classList.add('light-mode');</script>
@@ -1187,10 +1187,10 @@
     <div class="sb-actions">
       <a href="/watchlist">View Watchlist</a>
       <button id="btnWlSync" onclick="runWatchlistSync()">Watchlist Sync</button>
-      <button class="sb-primary" id="btnToggleFeatures" onclick="toggleFeatures()">Hide</button>
+      <button class="sb-primary" id="btnToggleFeatures" onclick="toggleFeatures()">Show</button>
     </div>
   </div>
-  <div class="feat-grid" id="featureCardsGrid" style="transition:max-height 0.4s ease,opacity 0.3s ease,margin-bottom 0.3s ease;">
+  <div class="feat-grid" id="featureCardsGrid" style="transition:max-height 0.4s ease,opacity 0.3s ease,margin-bottom 0.3s ease;max-height:0px;opacity:0;overflow:hidden;margin-bottom:0;">
 
     <!-- #1 Smart Queue -->
     <div class="feat-tile">
@@ -1454,7 +1454,7 @@
 </div>
 
 <script>const WATCH_PARTY_ENABLED = __WATCH_PARTY_BOOL__;</script>
-<script src="/static/js/dashboard.js?v=135"></script>
+<script src="/static/js/dashboard.js?v=142"></script>
 
 </div>
 </div>
@@ -1465,7 +1465,7 @@ function toggleSidebar(){
 }
 </script>
 <script src="/static/js/hero.js?v=135"></script>
-<script src="/static/js/dashboard-extras.js?v=135"></script>
+<script src="/static/js/dashboard-extras.js?v=142"></script>
 <script src="/static/js/nav-ribbon.js?v=135"></script>
 </body>
 </html>

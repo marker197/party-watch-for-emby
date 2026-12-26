@@ -442,10 +442,58 @@ async def simkl_poll(request: Request, db: AsyncSession = Depends(get_db)):
     }
 
 
+async def _resolve_display_name(
+    user: User, source: str, redis_conn
+) -> str:
+    """Resolve a display name from the chosen profile source.
+
+    Falls back to emby_username if the chosen source has no name available.
+    """
+    if source == "emby" or not source:
+        return user.emby_username or user.emby_user_id
+
+    if source == "simkl":
+        name = user.simkl_username
+        if name:
+            return name
+        # Fall back to emby if Simkl name not stored
+        return user.emby_username or user.emby_user_id
+
+    if source == "mdblist":
+        # Try cached MDBList username first
+        cached = await redis_conn.get(f"mdblist_username:{user.id}")
+        if cached:
+            return cached
+        # Fetch from MDBList API and cache for 24h
+        try:
+            from app.utils.mdblist_client import MDBListClient
+            from app.api.route_helpers import _get_mdblist_key
+            mdb_key = await _get_mdblist_key()
+            if mdb_key:
+                mdb = MDBListClient(api_key=mdb_key)
+                try:
+                    info = await mdb.get_user()
+                    mdb_name = info.get("username", "")
+                    if mdb_name:
+                        await redis_conn.set(
+                            f"mdblist_username:{user.id}", mdb_name, ex=86400
+                        )
+                        return mdb_name
+                finally:
+                    await mdb.close()
+        except Exception:
+            pass
+        # Fall back to emby
+        return user.emby_username or user.emby_user_id
+
+    return user.emby_username or user.emby_user_id
+
+
 @router.get("/auth/users")
 async def list_users(db: AsyncSession = Depends(get_db)):
     users = (await db.execute(select(User).order_by(User.id))).scalars().all()
     now = datetime.now(timezone.utc)
+    r = await get_redis()
     result = []
     for u in users:
         expires = u.simkl_token_expires
@@ -475,11 +523,16 @@ async def list_users(db: AsyncSession = Depends(get_db)):
                     "token_minutes_left": 0,
                     "token_status": "expired",
                 }
+        # Resolve display name based on per-user setting
+        dn_source = await r.get(f"display_name_source:{u.id}") or "emby"
+        display_name = await _resolve_display_name(u, dn_source, r)
         result.append({
             "id": u.id,
             "emby_user_id": u.emby_user_id,
             "emby_username": u.emby_username,
             "simkl_username": u.simkl_username,
+            "display_name": display_name,
+            "display_name_source": dn_source,
             "linked": bool(u.simkl_access_token),
             **token_info,
         })
@@ -672,6 +725,7 @@ async def list_all_emby_users(db: AsyncSession = Depends(get_db)):
             await db.refresh(u)
 
     now = datetime.now(timezone.utc)
+    r = await get_redis()
     result = []
     for u in by_emby_id.values():
         token_info = {}
@@ -698,11 +752,16 @@ async def list_all_emby_users(db: AsyncSession = Depends(get_db)):
                     "token_hours_left": 0,
                     "token_minutes_left": 0,
                 }
+        # Resolve display name based on per-user setting
+        dn_source = await r.get(f"display_name_source:{u.id}") or "emby"
+        display_name = await _resolve_display_name(u, dn_source, r)
         result.append({
             "id": u.id,
             "emby_user_id": u.emby_user_id,
             "emby_username": u.emby_username,
             "simkl_username": u.simkl_username,
+            "display_name": display_name,
+            "display_name_source": dn_source,
             "linked": bool(u.simkl_access_token),
             **token_info,
         })

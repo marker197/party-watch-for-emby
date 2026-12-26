@@ -30,6 +30,11 @@ router = APIRouter()
 
 
 
+class DisplayNameSource(BaseModel):
+    """Which profile supplies the display name shown in hero sections."""
+    source: str = Field(default="emby", pattern=r"^(emby|simkl|mdblist)$")
+
+
 class RewatchSettings(BaseModel):
     """Validated rewatch recommender settings."""
     min_rating: int = Field(default=8, ge=1, le=10)
@@ -290,6 +295,35 @@ async def remote_play_sessions(user_id: int, db: AsyncSession = Depends(get_db))
     except Exception as e:
         log.warning("remote_play.sessions_failed", error=str(e)[:200])
         raise HTTPException(502, "failed to fetch Emby sessions")
+    finally:
+        await emby.close()
+
+
+@router.get("/api/emby/now-playing")
+async def emby_now_playing(_user: User = Depends(get_current_user)):
+    """Return all Emby sessions that are actively playing something."""
+    emby = EmbyClient()
+    try:
+        all_sessions = await emby.get_sessions()
+        playing = []
+        for s in all_sessions:
+            npi = s.get("NowPlayingItem")
+            if not npi:
+                continue
+            playing.append({
+                "user_name": s.get("UserName", "Unknown"),
+                "device_name": s.get("DeviceName", "Unknown"),
+                "client": s.get("Client", ""),
+                "item_name": npi.get("Name", ""),
+                "item_id": npi.get("Id"),
+                "item_type": npi.get("Type", ""),
+                "series_name": npi.get("SeriesName"),
+                "is_paused": s.get("PlayState", {}).get("IsPaused", False),
+            })
+        return {"playing": playing}
+    except Exception as e:
+        log.warning("now_playing.failed", error=str(e)[:200])
+        return {"playing": []}
     finally:
         await emby.close()
 
@@ -822,6 +856,48 @@ async def get_rewatch_item_history(
     if not user:
         raise HTTPException(404, "User not found")
     return await _rewatch_svc.get_item_history(user_id, item_key)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Display Name Source
+# ═══════════════════════════════════════════════════════════════════════════
+
+@router.get("/api/settings/{user_id}/display-name")
+async def get_display_name_source(
+    user_id: int,
+    current_user: User = Depends(get_current_user),
+):
+    """Read which profile supplies the display name (emby|simkl|mdblist)."""
+    require_user_ownership(current_user.id, user_id, "display_name")
+    r = await get_redis()
+    raw = await r.get(f"display_name_source:{user_id}")
+    return {"source": raw or "emby"}
+
+
+@router.put("/api/settings/{user_id}/display-name")
+async def update_display_name_source(
+    user_id: int,
+    payload: DisplayNameSource,
+    _user: User = Depends(get_current_user),
+):
+    """Save display name source preference."""
+    import json as _json
+    require_user_ownership(_user.id, user_id, "display_name")
+    r = await get_redis()
+    await r.set(f"display_name_source:{user_id}", payload.source)
+    # Also persist to DB for durability
+    from app.models.schema import AppSetting
+    async with async_session_ctx() as db:
+        key = f"display_name_source:{user_id}"
+        existing = (await db.execute(
+            select(AppSetting).where(AppSetting.key == key)
+        )).scalar_one_or_none()
+        if existing:
+            existing.value = payload.source
+        else:
+            db.add(AppSetting(key=key, value=payload.source))
+        await db.commit()
+    return {"status": "ok", "source": payload.source}
 
 
 @router.get("/api/rewatch/{user_id}/settings")

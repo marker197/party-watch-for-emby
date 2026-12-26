@@ -90,13 +90,32 @@ class _PollEndpointFilter(logging.Filter):
     """Suppress uvicorn access log lines for high-frequency poll endpoints.
 
     The dashboard polls /health, /api/activity, /api/scheduler/status, and
-    /parties every ~10 seconds.  Docker health checks hit /health every 30s.
+    /parties every ~10 seconds.  Now-playing polls every ~15s.
+    Docker health checks hit /health every 30s.
     Logging every one of these creates ~500 lines/hour of zero-value noise.
+
+    When debug mode is ON (root logger at DEBUG), everything is logged.
     """
 
-    _NOISY = frozenset({"/health", "/api/activity", "/api/scheduler/status", "/parties", "/api/job-completions", "/api/dashboard-poll", "/api/download-queue", "/api/arr-library"})
+    _NOISY = frozenset({
+        "/health",
+        "/api/activity",
+        "/api/scheduler/status",
+        "/parties",
+        "/api/job-completions",
+        "/api/dashboard-poll",
+        "/api/download-queue",
+        "/api/arr-library",
+        "/api/emby/now-playing",
+        "/auth/users",
+        "/auth/emby-users",
+        "/api/highlights/",
+    })
 
     def filter(self, record: logging.LogRecord) -> bool:
+        # When debug mode is on, log everything
+        if logging.getLogger().level <= logging.DEBUG:
+            return True
         msg = record.getMessage()
         return not any(ep in msg for ep in self._NOISY)
 

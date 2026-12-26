@@ -53,7 +53,7 @@ async function loadUsers() {
     // Populate the top dashboard user selector with linked users only
     const select = document.getElementById('userSelect');
     select.innerHTML = linkedUsers.map(u =>
-      `<option value="${u.id}">${esc(u.emby_username || u.emby_user_id)} ✓</option>`
+      `<option value="${u.id}" data-display-name="${esc(u.display_name || u.emby_username || u.emby_user_id)}">${esc(u.emby_username || u.emby_user_id)} ✓</option>`
     ).join('');
 
     if (linkedUsers.length > 0) {
