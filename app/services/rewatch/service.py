@@ -49,7 +49,7 @@ _SEASONAL_GENRES: dict[int, list[str]] = {
     9:  ["drama", "thriller"],                          # September — fall
     10: ["horror", "thriller", "mystery"],              # October — Halloween
     11: ["war", "history", "western"],                  # November
-    12: ["family", "animation", "comedy", "holiday", "christmas", "fantasy"],  # December
+    12: ["christmas"],                                   # December — only explicit Christmas genre
 }
 
 # Title-keyword fallback: catches seasonal films whose genres are too generic
@@ -62,15 +62,28 @@ _SEASONAL_KEYWORDS: dict[int, list[str]] = {
          "home alone", "die hard", "miracle on 34th", "elf", "polar express",
          "muppet christmas", "jingle", "rudolph", "frosty", "nativity",
          "it's a wonderful life", "wonderful life", "white christmas",
-         "bad santa", "krampus", "gremlins", "merry", "noel", "holiday"],
+         "bad santa", "krampus", "gremlins", "merry", "noel"],
 }
 
 
-def _is_seasonal(title: str, genres: list[str], month: int) -> bool:
+_SEASONAL_MDBLIST_KEYWORDS: dict[int, list[str]] = {
+    2:  ["valentine's day", "valentine", "romance"],
+    10: ["halloween", "slasher", "zombie", "ghost", "haunted house",
+         "werewolf", "vampire", "witch", "supernatural horror",
+         "monster", "demon", "occult", "paranormal"],
+    12: ["christmas", "xmas", "santa claus", "christmas eve",
+         "christmas tree", "christmas movie", "gift", "north pole",
+         "reindeer", "snowman", "carol", "new year's eve"],
+}
+
+
+def _is_seasonal(title: str, genres: list[str], month: int,
+                 mdblist_keywords: list[str] | None = None) -> bool:
     """Check if an item matches the current month's seasonal criteria.
 
-    Checks both genre list AND title keywords so films like Die Hard
-    (Action/Thriller) still get boosted in December.
+    Checks genre list, title keywords, AND MDBList keywords so films like
+    Die Hard (Action/Thriller) still get boosted in December even when their
+    genres don't match.
     """
     seasonal_genres = _SEASONAL_GENRES.get(month, [])
     if any(g in seasonal_genres for g in genres):
@@ -81,6 +94,13 @@ def _is_seasonal(title: str, genres: list[str], month: int) -> bool:
         title_lower = title.lower()
         if any(kw in title_lower for kw in keywords):
             return True
+    # Fallback: MDBList keyword/tag match
+    if mdblist_keywords:
+        seasonal_mdb = _SEASONAL_MDBLIST_KEYWORDS.get(month, [])
+        if seasonal_mdb:
+            kw_lower = [k.lower() for k in mdblist_keywords]
+            if any(sk in kw_lower for sk in seasonal_mdb):
+                return True
     return False
 
 
@@ -209,10 +229,19 @@ class RewatchRecommender:
         # Filter dismissed
         candidates = [c for c in candidates if c["item_key"] not in dismissed]
 
+        # ── Fetch MDBList keywords for seasonal boosting ──
+        # Batch-fetch keywords from MDBList for all candidates that have
+        # an IMDb or TMDB ID. Keywords enrich seasonal detection beyond
+        # genre and title matching alone.
+        mdblist_keywords_map: dict[str, list[str]] = {}  # item_key -> keywords
+        if seasonal:
+            mdblist_keywords_map = await self._fetch_mdblist_keywords(candidates)
+
         # Score and tag candidates
         scored = []
         for c in candidates:
-            score = self._score_candidate(c, now, seasonal)
+            c_keywords = mdblist_keywords_map.get(c["item_key"])
+            score = self._score_candidate(c, now, seasonal, c_keywords)
             c["score"] = round(score, 2)
 
             # Tag anniversary items
@@ -228,11 +257,12 @@ class RewatchRecommender:
             except (ValueError, TypeError, KeyError):
                 pass
 
-            # Tag seasonal items (genre match OR title keyword match)
+            # Tag seasonal items (genre match, title keyword, OR MDBList keyword)
             c["is_seasonal"] = False
             if seasonal:
                 item_genres = [g.lower() for g in c.get("genres", [])]
-                if _is_seasonal(c.get("title", ""), item_genres, now.month):
+                if _is_seasonal(c.get("title", ""), item_genres, now.month,
+                                c_keywords):
                     c["is_seasonal"] = True
 
             scored.append(c)
@@ -550,6 +580,8 @@ class RewatchRecommender:
             # Date field can be "last_watched_at", "watched_at", or "updated_at"
             last_watched_by_simkl: dict[str, str] = {}
             last_watched_by_imdb: dict[str, str] = {}
+            plays_by_simkl: dict[str, int] = {}
+            plays_by_imdb: dict[str, int] = {}
             for entry in history_movies + history_shows:
                 # Flat format: IDs directly on entry; wrapper format: inside movie/show
                 item = entry.get("movie") or entry.get("show") or entry
@@ -564,12 +596,15 @@ class RewatchRecommender:
                     or item.get("watched_at")
                     or ""
                 )
+                plays = entry.get("plays") or item.get("plays") or 1
                 if tid and watched_at:
                     if tid not in last_watched_by_simkl or watched_at > last_watched_by_simkl[tid]:
                         last_watched_by_simkl[tid] = watched_at
+                    plays_by_simkl[tid] = max(plays_by_simkl.get(tid, 0), int(plays))
                 if iid and watched_at:
                     if iid not in last_watched_by_imdb or watched_at > last_watched_by_imdb[iid]:
                         last_watched_by_imdb[iid] = watched_at
+                    plays_by_imdb[iid] = max(plays_by_imdb.get(iid, 0), int(plays))
 
             log.debug("rewatch.simkl_history_lookup",
                       user_id=user_id,
@@ -628,6 +663,11 @@ class RewatchRecommender:
                     if cached:
                         emby_id = cached.get("emby_id")
 
+                # Determine play count from Simkl history
+                pc = (plays_by_simkl.get(simkl_id, 0)
+                      or plays_by_imdb.get(imdb_id, 0)
+                      or 1)
+
                 candidates.append({
                     "item_key": f"simkl:{simkl_id}",
                     "title": title,
@@ -643,6 +683,7 @@ class RewatchRecommender:
                     "emby_id": emby_id,
                     "in_library": emby_id is not None,
                     "source": "simkl",
+                    "play_count": pc,
                 })
 
             log.debug("rewatch.simkl_candidates_built",
@@ -675,6 +716,130 @@ class RewatchRecommender:
         if not key:
             return None
         return MDBListClient(api_key=key)
+
+    async def _fetch_mdblist_keywords(self, candidates: list[dict]) -> dict[str, list[str]]:
+        """Batch-fetch MDBList keywords for candidates.
+
+        Returns {item_key: [keyword_name, ...]} for items that have keywords.
+        Uses the MDBList batch endpoint POST /{provider}/{media_type}/ with
+        append_to_response=["keyword"].
+        """
+        from app.utils.redis_cache import get_redis
+
+        mdb = await self._build_mdblist_client()
+        if not mdb:
+            return {}
+
+        result: dict[str, list[str]] = {}
+        r = await get_redis()
+
+        try:
+            # Group candidates by (provider, media_type) for batching
+            # Only include items with IMDB or TMDB IDs
+            groups: dict[tuple[str, str], list[dict]] = {}
+            for c in candidates:
+                imdb = c.get("imdb_id", "")
+                tmdb = c.get("tmdb_id", "")
+                mtype = c.get("item_type", "movie")
+                if imdb:
+                    groups.setdefault(("imdb", mtype), []).append(c)
+                elif tmdb:
+                    groups.setdefault(("tmdb", mtype), []).append(c)
+
+            fetched = 0
+            cached = 0
+            for (provider, mtype), items in groups.items():
+                # Check Redis cache first
+                uncached: list[dict] = []
+                for c in items:
+                    pid = c.get("imdb_id") if provider == "imdb" else c.get("tmdb_id")
+                    cache_key = f"rewatch:keywords:{provider}:{mtype}:{pid}"
+                    raw = await r.get(cache_key)
+                    if raw is not None:
+                        kws = json.loads(raw)
+                        if kws:
+                            result[c["item_key"]] = kws
+                        cached += 1
+                    else:
+                        uncached.append(c)
+
+                if not uncached:
+                    continue
+
+                # Batch fetch in chunks of 200
+                for start in range(0, len(uncached), 200):
+                    chunk = uncached[start:start + 200]
+                    ids = []
+                    id_to_key: dict[str, str] = {}
+                    for c in chunk:
+                        pid = c.get("imdb_id") if provider == "imdb" else c.get("tmdb_id")
+                        if pid:
+                            ids.append(str(pid))
+                            id_to_key[str(pid)] = c["item_key"]
+
+                    if not ids:
+                        continue
+
+                    try:
+                        resp = await mdb._post(
+                            f"/{provider}/{mtype}/",
+                            {"ids": ids, "append_to_response": ["keyword"]},
+                        )
+                    except Exception as e:
+                        log.debug("rewatch.mdblist_keywords_failed",
+                                  error=str(e)[:160])
+                        continue
+
+                    if isinstance(resp, dict):
+                        resp = next(
+                            (v for v in resp.values() if isinstance(v, list)),
+                            [resp],
+                        )
+
+                    for info in resp or []:
+                        words_raw = info.get("keywords") or info.get("keyword") or []
+                        kw_names = []
+                        for w in words_raw:
+                            name = w.get("name") if isinstance(w, dict) else w
+                            if isinstance(name, str):
+                                kw_names.append(name)
+                        kw_names = kw_names[:60]
+
+                        # Match back to candidate
+                        iids = info.get("ids") or info.get("provider_ids") or {}
+                        match_id = (
+                            iids.get("imdb") or iids.get("Imdb")
+                            if provider == "imdb"
+                            else str(iids.get("tmdb") or iids.get("Tmdb") or "")
+                        )
+                        if not match_id:
+                            # Fallback: try top-level imdbid/id
+                            mid = str(info.get("imdbid") or info.get("id") or "")
+                            if mid.startswith("tt"):
+                                match_id = mid
+                            elif mid:
+                                match_id = mid
+
+                        item_key = id_to_key.get(str(match_id))
+                        if item_key and kw_names:
+                            result[item_key] = kw_names
+                            fetched += 1
+
+                        # Cache result (even empty) for 24h
+                        if match_id:
+                            cache_key = f"rewatch:keywords:{provider}:{mtype}:{match_id}"
+                            await r.setex(cache_key, 86400,
+                                          json.dumps(kw_names))
+
+            log.debug("rewatch.mdblist_keywords",
+                      candidates=len(candidates), fetched=fetched,
+                      cached=cached, matched=len(result))
+        except Exception as e:
+            log.warning("rewatch.mdblist_keywords_error", error=str(e)[:200])
+        finally:
+            await mdb.close()
+
+        return result
 
     async def _candidates_from_mdblist(self, user_id: int, min_rating: int,
                                        cutoff: datetime) -> list[dict]:
@@ -1254,7 +1419,8 @@ class RewatchRecommender:
     # Scoring
     # ------------------------------------------------------------------
 
-    def _score_candidate(self, c: dict, now: datetime, seasonal: bool) -> float:
+    def _score_candidate(self, c: dict, now: datetime, seasonal: bool,
+                         mdblist_keywords: list[str] | None = None) -> float:
         """Compute recommendation score for a candidate."""
         score = 0.0
 
@@ -1271,10 +1437,11 @@ class RewatchRecommender:
         except (ValueError, TypeError, KeyError):
             pass
 
-        # Seasonal boost (genre match OR title keyword match)
+        # Seasonal boost (genre match, title keyword, OR MDBList keyword)
         if seasonal:
             item_genres = [g.lower() for g in c.get("genres", [])]
-            if _is_seasonal(c.get("title", ""), item_genres, now.month):
+            if _is_seasonal(c.get("title", ""), item_genres, now.month,
+                            mdblist_keywords):
                 score += self.WEIGHT_SEASONAL
 
         # Anniversary boost: watched within ±7 days of today in a prior year

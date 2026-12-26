@@ -343,6 +343,35 @@ async def rewatch_highlights(db, user_id: int) -> dict:
     plays = build_plays(rows)
     refs = title_refs(rows)
     out = rewatch_figures(plays)
+
+    # Cross-reference champion with rewatch service cached suggestions
+    # which have richer play_count data from Simkl/MDBList
+    try:
+        from app.utils.redis_cache import get_redis
+        import json as _json
+        r = await get_redis()
+        raw = await r.get(f"rewatch:suggestions:{user_id}")
+        if raw:
+            suggestions = _json.loads(raw)
+            # Find the item with the highest play_count
+            best = None
+            for s in suggestions:
+                pc = s.get("play_count", 0)
+                if pc and (not best or pc > best.get("play_count", 0)):
+                    best = s
+            # Override champion if the suggestion has a higher play count
+            current_count = out["champion"]["count"] if out["champion"] else 0
+            if best and best.get("play_count", 0) > current_count:
+                is_tv = best.get("item_type", "movie") == "show"
+                out["champion"] = {
+                    "title": best["title"],
+                    "tv": is_tv,
+                    "count": best["play_count"],
+                    "emby_id": best.get("emby_id"),
+                }
+    except Exception:
+        pass  # Fall back to local history champion
+
     champ = out["champion"]
     if champ:
         champ["emby_id"], _ = await find_art(champ["tv"], champ["title"], refs)

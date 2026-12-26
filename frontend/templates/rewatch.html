@@ -682,17 +682,16 @@ function buildTag(item) {
     return `Anniversary rewatch`;
   }
 
-  // Seasonal check
-  const month = now.getMonth() + 1;
-  const genres = (item.genres || []).map(g => g.toLowerCase());
-  const seasonal = {
-    10: { genres: ['horror', 'thriller', 'mystery'], label: 'Halloween pick' },
-    12: { genres: ['family', 'animation', 'comedy', 'holiday', 'christmas', 'fantasy'], label: 'Holiday pick' },
-    2:  { genres: ['romance', 'comedy'], label: "Valentine's pick" },
-  };
-  const s = seasonal[month];
-  if (s && genres.some(g => s.genres.includes(g))) {
-    return s.label;
+  // Seasonal check — trust the backend's is_seasonal flag which uses
+  // genres + title keywords + MDBList keywords (much richer than genre-only)
+  if (item.is_seasonal) {
+    const month = now.getMonth() + 1;
+    const seasonalLabels = {
+      2:  "Valentine's pick",
+      10: 'Halloween pick',
+      12: 'Holiday pick',
+    };
+    return seasonalLabels[month] || 'Seasonal pick';
   }
 
   // Time since
