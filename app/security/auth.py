@@ -105,7 +105,7 @@ async def get_current_user(
     """FastAPI dependency to get current authenticated user.
 
     When REQUIRE_AUTH is false (home-LAN default) and no bearer token is
-    supplied, falls back to the first linked user so the dashboard works
+    supplied, falls back to the first Simkl-linked user so the dashboard works
     without a login flow.
     """
     if credentials is None:
@@ -115,9 +115,15 @@ async def get_current_user(
                 detail="Not authenticated",
                 headers={"WWW-Authenticate": "Bearer"},
             )
+        # Records exist for every Emby user, so the lowest id may not be linked
         user = (await db.execute(
-            select(User).order_by(User.id).limit(1)
+            select(User).where(User.simkl_access_token.isnot(None))
+            .order_by(User.id).limit(1)
         )).scalar_one_or_none()
+        if not user:  # nobody linked yet, so setup still works
+            user = (await db.execute(
+                select(User).order_by(User.id).limit(1)
+            )).scalar_one_or_none()
         if not user:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,

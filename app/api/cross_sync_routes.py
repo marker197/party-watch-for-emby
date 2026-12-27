@@ -15,6 +15,7 @@ from app.utils.redis_cache import get_redis
 from app.utils.simkl_client import SimklClient
 from app.security.auth import get_current_user
 from app.api.route_helpers import _get_active_providers, _get_mdblist_key
+from app.utils.app_ratings import load_app_ratings, provider_ids, simkl_rating_index
 
 log = structlog.get_logger()
 
@@ -297,6 +298,7 @@ async def sync_simkl_to_mdblist(request: Request, db: AsyncSession = Depends(get
         ratings_result = {"movies": 0, "episodes": 0}
         try:
             simkl_ratings = await simkl.get_user_ratings(kind="movies")
+            app_ratings = await load_app_ratings(db, user.id)
             mdb_rate_movies = []
             for entry in simkl_ratings:
                 rated_at = entry.get("rated_at", "")
@@ -308,12 +310,29 @@ async def sync_simkl_to_mdblist(request: Request, db: AsyncSession = Depends(get
                 for k in ("imdb", "tmdb", "tvdb", "simkl"):
                     if ids.get(k):
                         mdb_ids[k] = ids[k]
+                if app_ratings.get("movie", ids.get("imdb"), ids.get("tmdb")):
+                    continue  # the app rating is sent below instead
                 if mdb_ids and entry.get("rating"):
                     mdb_rate_movies.append({
                         "ids": mdb_ids,
                         "rating": entry["rating"],
                         "rated_at": rated_at or datetime.now(timezone.utc).isoformat(),
                     })
+            mine = app_ratings.entries()
+            mdb_rate_movies += [
+                {"ids": provider_ids(e), "rating": int(round(float(e["rating"])))}
+                for e in mine if e["item_type"] == "movie"
+            ]
+            app_shows = [
+                {"ids": provider_ids(e), "rating": int(round(float(e["rating"])))}
+                for e in mine if e["item_type"] == "show"
+            ]
+            if app_shows:
+                try:
+                    await mdb.add_ratings(shows=app_shows)
+                except Exception as e:
+                    log.warning("mdblist_sync.app_show_ratings_failed", error=str(e)[:120])
+
             if mdb_rate_movies:
                 for i in range(0, len(mdb_rate_movies), batch_size):
                     batch = mdb_rate_movies[i:i + batch_size]
@@ -354,6 +373,70 @@ async def sync_simkl_to_mdblist(request: Request, db: AsyncSession = Depends(get
     finally:
         await simkl.close()
         await mdb.close()
+
+
+def _show_history(watched: dict, last_sync_ts: str | None) -> tuple[list, int, dict]:
+    """Turn MDBList's watched TV into Simkl history, episode by episode.
+
+    Returns (payload, episodes already synced, what could not be sent).
+    """
+    shows: dict[tuple, dict] = {}  # show ids → {season → {episode → watched_at}}
+    skipped = 0
+    unreadable = 0
+    sample: list = []
+
+    def _ids(obj: dict) -> dict:
+        ids = (obj or {}).get("ids") or {}
+        return {k: ids[k] for k in ("imdb", "tmdb", "tvdb") if ids.get(k)}
+
+    def _add(ids: dict, season, number, watched_at: str) -> None:
+        nonlocal skipped
+        if last_sync_ts and watched_at and watched_at <= last_sync_ts:
+            skipped += 1
+            return
+        seasons = shows.setdefault(tuple(sorted(ids.items())), {})
+        seasons.setdefault(int(season), {})[int(number)] = watched_at
+
+    for row in watched.get("episodes") or []:
+        ep = row.get("episode") if isinstance(row.get("episode"), dict) else row
+        ids = _ids(row.get("show") or ep.get("show"))
+        season = ep.get("season", row.get("season"))
+        number = ep.get("number", ep.get("episode"))
+        if not ids or not isinstance(season, int) or not isinstance(number, int):
+            unreadable += 1
+            sample = sample or sorted(row.keys()) + sorted(ep.keys())
+            continue
+        _add(ids, season, number,
+             row.get("last_watched_at") or row.get("watched_at") or "")
+
+    # Some responses nest the episodes under the show instead
+    without = 0
+    for entry in watched.get("shows") or []:
+        ids = _ids(entry.get("show") or entry)
+        found = False
+        for season in entry.get("seasons") or []:
+            for ep in season.get("episodes") or []:
+                if ids and isinstance(season.get("number"), int) and isinstance(ep.get("number"), int):
+                    found = True
+                    _add(ids, season["number"], ep["number"],
+                         ep.get("last_watched_at") or ep.get("watched_at") or "")
+        if not found and tuple(sorted(ids.items())) not in shows:
+            without += 1
+
+    payload = []
+    for key, seasons in shows.items():
+        payload.append({
+            "ids": dict(key),
+            "seasons": [{
+                "number": s,
+                "episodes": [
+                    {"number": n, **({"watched_at": at} if at else {})}
+                    for n, at in sorted(eps.items())
+                ],
+            } for s, eps in sorted(seasons.items())],
+            "_type": "show",
+        })
+    return payload, skipped, {"shows": without, "unreadable": unreadable, "sample": sample}
 
 
 @router.post("/api/mdblist/sync-to-simkl")
@@ -404,7 +487,7 @@ async def sync_mdblist_to_simkl(request: Request, db: AsyncSession = Depends(get
         sync_start = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
         # ── 1. Fetch MDBList watched history ──
-        mdb_watched = await mdb.get_watched()
+        mdb_watched = await mdb.get_all_watched()
 
         # ── 2. Build Simkl history payload ──
         history_payload: list[dict] = []
@@ -430,34 +513,16 @@ async def sync_mdblist_to_simkl(request: Request, db: AsyncSession = Depends(get
                 "_type": "movie",
             })
 
-        # Shows (with episode-level data)
-        for entry in mdb_watched.get("shows", []):
-            inner = entry.get("show") or entry
-            watched_at = entry.get("last_watched_at") or entry.get("watched_at") or ""
-            if last_sync_ts and watched_at and watched_at <= last_sync_ts:
-                skipped += 1
-                continue
-            ids = inner.get("ids", {})
-            simkl_ids = {}
-            for k in ("imdb", "tmdb", "tvdb"):
-                if ids.get(k):
-                    simkl_ids[k] = ids[k]
-            if not simkl_ids:
-                continue
-            # Check if entry has season/episode data
-            seasons = entry.get("seasons", [])
-            if seasons:
-                history_payload.append({
-                    "ids": simkl_ids,
-                    "seasons": seasons,
-                    "_type": "show",
-                })
-            else:
-                history_payload.append({
-                    "ids": simkl_ids,
-                    "watched_at": watched_at or sync_start,
-                    "_type": "show",
-                })
+        # Shows: only the episodes MDBList lists. Simkl treats a show sent
+        # without episodes as "all of it watched", so that is never sent.
+        show_items, shows_skipped, no_detail = _show_history(mdb_watched, last_sync_ts)
+        history_payload += show_items
+        skipped += shows_skipped
+        if no_detail["unreadable"] or no_detail["shows"]:
+            log.warning("mdblist_to_simkl.tv_not_sent",
+                        shows_without_episodes=no_detail["shows"],
+                        unreadable_episode_rows=no_detail["unreadable"],
+                        sample_fields=no_detail["sample"])
 
         log.info("mdblist_to_simkl.history_built",
                  movies=sum(1 for p in history_payload if p.get("_type") == "movie"),
@@ -470,28 +535,51 @@ async def sync_mdblist_to_simkl(request: Request, db: AsyncSession = Depends(get
         if history_payload:
             history_result = await simkl.add_to_history(history_payload)
 
-        # ── 3. Fetch MDBList ratings and push to Simkl ──
-        mdb_ratings = await mdb.get_ratings()
-        ratings_payload: list[dict] = []
+        # ── 3. Push ratings to Simkl ──
+        # App ratings first. MDBList only fills items Simkl has not rated.
+        app_ratings = await load_app_ratings(db, user.id)
+        simkl_index = None
+        try:
+            simkl_index = simkl_rating_index(
+                await simkl.get_user_ratings("all", raise_errors=True))
+        except Exception as e:
+            log.warning("mdblist_to_simkl.simkl_ratings_unreadable", error=str(e)[:120])
 
-        if isinstance(mdb_ratings, dict):
-            for kind in ("movies", "shows"):
+        ratings_payload: list[dict] = []
+        for mine in app_ratings.entries():
+            theirs = (simkl_index.rating(mine["item_type"], mine["imdb_id"], mine["tmdb_id"])
+                      if simkl_index else None)
+            if theirs is None or int(theirs) != int(round(float(mine["rating"]))):
+                ratings_payload.append({
+                    "ids": provider_ids(mine),
+                    "rating": int(round(float(mine["rating"]))),
+                    "_type": mine["item_type"],
+                })
+
+        # Without Simkl's list we cannot tell what MDBList would overwrite
+        if simkl_index:
+            try:
+                mdb_ratings = await mdb.get_all_ratings()
+            except Exception as e:
+                log.warning("mdblist_to_simkl.ratings_fetch_failed", error=str(e)[:120])
+                mdb_ratings = {}
+            for kind, item_type in (("movies", "movie"), ("shows", "show")):
                 for item in mdb_ratings.get(kind, []):
                     rating_val = item.get("rating")
-                    if not rating_val:
+                    if rating_val is None:
                         continue
                     inner = item.get("movie") or item.get("show") or item
-                    ids = inner.get("ids", {})
-                    simkl_ids = {}
-                    for k in ("imdb", "tmdb", "tvdb"):
-                        if ids.get(k):
-                            simkl_ids[k] = ids[k]
+                    ids = inner.get("ids") or {}
+                    key = (item_type, ids.get("imdb"), ids.get("tmdb"))
+                    if app_ratings.get(*key) or simkl_index.get(*key):
+                        continue
+                    simkl_ids = {k: ids[k] for k in ("imdb", "tmdb", "tvdb") if ids.get(k)}
                     if not simkl_ids:
                         continue
                     ratings_payload.append({
                         "ids": simkl_ids,
                         "rating": int(round(float(rating_val))),
-                        "_type": "movie" if kind == "movies" else "show",
+                        "_type": item_type,
                     })
 
         ratings_result = {}

@@ -182,26 +182,37 @@ class RewatchRecommender:
         all_candidates: list[dict] = []
         sources_used: list[str] = []
 
-        simkl_candidates = await self._candidates_from_simkl(user_id, min_rating, cutoff)
+        found: dict = {}  # every rating each provider returned, low ones included
+        simkl_candidates = await self._candidates_from_simkl(user_id, min_rating, cutoff, found)
         if simkl_candidates:
             all_candidates.extend(simkl_candidates)
             sources_used.append("simkl")
             log.debug("rewatch.source_simkl", user_id=user_id,
                        count=len(simkl_candidates))
 
-        mdblist_candidates = await self._candidates_from_mdblist(user_id, min_rating, cutoff)
-        if mdblist_candidates:
-            all_candidates.extend(mdblist_candidates)
-            sources_used.append("mdblist")
-            log.debug("rewatch.source_mdblist", user_id=user_id,
-                       count=len(mdblist_candidates))
-
+        mdblist_candidates = await self._candidates_from_mdblist(user_id, min_rating, cutoff, found)
         emby_candidates = await self._candidates_from_emby(user_id, min_rating, cutoff)
-        if emby_candidates:
-            all_candidates.extend(emby_candidates)
-            sources_used.append("emby")
-            log.debug("rewatch.source_emby", user_id=user_id,
-                       count=len(emby_candidates))
+
+        # A source must not bring back something a higher-priority rating
+        # puts below the cut-off: app first, then Simkl, then MDBList.
+        from app.utils.app_ratings import load_app_ratings
+        from app.utils.database import async_session
+        async with async_session() as db:
+            mine = await load_app_ratings(db, user_id)
+        higher = [mine] + [found[k] for k in ("simkl",) if k in found]
+        mdblist_candidates = self._apply_rating_priority(
+            mdblist_candidates, higher, min_rating)
+        emby_candidates = self._apply_rating_priority(
+            emby_candidates,
+            higher + [found[k] for k in ("mdblist",) if k in found], min_rating)
+
+        for name, source_candidates in (("mdblist", mdblist_candidates),
+                                        ("emby", emby_candidates)):
+            if source_candidates:
+                all_candidates.extend(source_candidates)
+                sources_used.append(name)
+                log.debug(f"rewatch.source_{name}", user_id=user_id,
+                          count=len(source_candidates))
 
         if not all_candidates:
             log.debug("rewatch.no_candidates", user_id=user_id)
@@ -540,8 +551,24 @@ class RewatchRecommender:
     # Data source: Simkl
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _apply_rating_priority(candidates: list[dict], indexes: list,
+                               min_rating: int) -> list[dict]:
+        """Give each candidate its highest-priority rating, then re-check it."""
+        kept = []
+        for c in candidates:
+            for index in indexes:
+                rating = index.rating(c["item_type"], c.get("imdb_id"), c.get("tmdb_id"))
+                if rating is not None:
+                    c["rating"] = round(float(rating), 1)
+                    break
+            if c["rating"] >= min_rating:
+                kept.append(c)
+        return kept
+
     async def _candidates_from_simkl(self, user_id: int, min_rating: int,
-                                     cutoff: datetime) -> list[dict]:
+                                     cutoff: datetime,
+                                     found: dict | None = None) -> list[dict]:
         """Pull rated items from Simkl, cross-ref with history for dates."""
         from app.utils.database import async_session
         from app.models.schema import User
@@ -565,9 +592,15 @@ class RewatchRecommender:
         )
 
         try:
+            from app.utils.app_ratings import load_app_ratings, simkl_rating_index
+            async with async_session() as db:
+                app_ratings = await load_app_ratings(db, user_id)
+
             # Get all ratings (movies + shows)
             ratings = await simkl.get_user_ratings("movies")
             ratings += await simkl.get_user_ratings("shows")
+            if found is not None:
+                found["simkl"] = simkl_rating_index(ratings)
 
             # Get history for last-watched dates
             history_movies = await simkl.get_history("movies", limit=10000)
@@ -619,11 +652,6 @@ class RewatchRecommender:
             skipped_too_recent = 0
             skipped_low_rating = 0
             for rated in ratings:
-                rating = rated.get("rating", 0)
-                if rating < min_rating:
-                    skipped_low_rating += 1
-                    continue
-
                 # /sync/ratings/ uses movie/show wrappers
                 item = rated.get("movie") or rated.get("show") or rated
                 ids = item.get("ids", {})
@@ -634,6 +662,13 @@ class RewatchRecommender:
                 title = item.get("title", "Unknown")
                 year = item.get("year")
                 genres = [g.lower() for g in item.get("genres", [])]
+
+                # A rating given in the app beats Simkl's, including the cut-off
+                rating = app_ratings.rating(item_type, imdb_id, tmdb_id,
+                                            default=rated.get("rating", 0))
+                if rating < min_rating:
+                    skipped_low_rating += 1
+                    continue
 
                 # Determine last watched date — try simkl_id first, then imdb fallback
                 lw = last_watched_by_simkl.get(simkl_id, "")
@@ -842,7 +877,8 @@ class RewatchRecommender:
         return result
 
     async def _candidates_from_mdblist(self, user_id: int, min_rating: int,
-                                       cutoff: datetime) -> list[dict]:
+                                       cutoff: datetime,
+                                     found: dict | None = None) -> list[dict]:
         """Fallback: use MDBList /sync/watched + /sync/ratings when Simkl unavailable."""
         from app.utils.library_cache import LibraryCache
 
@@ -854,7 +890,12 @@ class RewatchRecommender:
         try:
             # Fetch watched history and ratings
             watched_data = await mdb.get_watched()
-            ratings_data = await mdb.get_ratings()
+            ratings_data = await mdb.get_all_ratings()
+
+            from app.utils.database import async_session
+            from app.utils.app_ratings import RatingIndex, load_app_ratings
+            async with async_session() as db:
+                app_ratings = await load_app_ratings(db, user_id)
 
             log.debug("rewatch.mdblist_raw", user_id=user_id,
                       watched_movies=len(watched_data.get("movies", [])),
@@ -920,6 +961,17 @@ class RewatchRecommender:
                             pid = ids.get(prov)
                             if pid:
                                 rating_lookup[f"{prov}:{pid}"] = float(r_val)
+
+            if found is not None:
+                index = RatingIndex()
+                for kind, item_type in (("movies", "movie"), ("shows", "show")):
+                    for item in ratings_data.get(kind, []):
+                        inner = item.get("movie") or item.get("show") or item
+                        ids = inner.get("ids", {})
+                        if item.get("rating") is not None:
+                            index.add(item_type, ids.get("imdb"), ids.get("tmdb"),
+                                      float(item["rating"]))
+                found["mdblist"] = index
 
             candidates = []
             _dbg_no_date = 0
@@ -1002,6 +1054,10 @@ class RewatchRecommender:
                         if key_str and key_str in rating_lookup:
                             rating = rating_lookup[key_str]
                             break
+
+                    # A rating given in the app beats everything from MDBList
+                    rating = app_ratings.rating(item_type, imdb_id, tmdb_id,
+                                                default=rating)
 
                     # Fallback: check for rating in watched entry itself
                     if rating is None:
@@ -1137,6 +1193,10 @@ class RewatchRecommender:
             log.debug("rewatch.emby_items", user_id=user_id,
                       movies=len(movies), shows=len(shows))
 
+            from app.utils.app_ratings import load_app_ratings
+            async with async_session() as db:
+                app_ratings = await load_app_ratings(db, user_id)
+
             candidates = []
             _emby_no_rating = 0
             _emby_below_min = 0
@@ -1144,7 +1204,31 @@ class RewatchRecommender:
             _emby_too_recent = 0
             for item in (movies + shows):
                 user_data = item.get("UserData", {})
-                user_rating = user_data.get("Rating") or item.get("CommunityRating")
+                provider_ids = item.get("ProviderIds", {})
+                item_type = "movie" if item.get("Type") == "Movie" else "show"
+                genres = [g.lower() for g in item.get("Genres", [])]
+
+                emby_id = item.get("Id")
+                imdb_id = _provider_id(provider_ids, "imdb")
+                tmdb_id = _provider_id(provider_ids, "tmdb")
+
+                # Emby's bulk /Users/{id}/Items does not reliably return
+                # ProviderIds for Series. Without an IMDB ID the dedup pass
+                # can't match this against the same show from Simkl/MDBList,
+                # so recover it from the library cache by title + year.
+                if not imdb_id and not tmdb_id:
+                    cached = await LibraryCache.find_by_title(
+                        item.get("Name", ""), year=item.get("ProductionYear"),
+                    )
+                    if cached:
+                        cached_pids = cached.get("provider_ids", {})
+                        imdb_id = _provider_id(cached_pids, "imdb")
+                        tmdb_id = _provider_id(cached_pids, "tmdb")
+                # Rating given in the app first, then Emby's
+                user_rating = app_ratings.rating(
+                    item_type, imdb_id, tmdb_id,
+                    default=user_data.get("Rating") or item.get("CommunityRating"),
+                )
 
                 if not user_rating:
                     _emby_no_rating += 1
@@ -1168,26 +1252,6 @@ class RewatchRecommender:
                     _emby_too_recent += 1
                     continue
 
-                provider_ids = item.get("ProviderIds", {})
-                item_type = "movie" if item.get("Type") == "Movie" else "show"
-                genres = [g.lower() for g in item.get("Genres", [])]
-
-                emby_id = item.get("Id")
-                imdb_id = _provider_id(provider_ids, "imdb")
-                tmdb_id = _provider_id(provider_ids, "tmdb")
-
-                # Emby's bulk /Users/{id}/Items does not reliably return
-                # ProviderIds for Series. Without an IMDB ID the dedup pass
-                # can't match this against the same show from Simkl/MDBList,
-                # so recover it from the library cache by title + year.
-                if not imdb_id and not tmdb_id:
-                    cached = await LibraryCache.find_by_title(
-                        item.get("Name", ""), year=item.get("ProductionYear"),
-                    )
-                    if cached:
-                        cached_pids = cached.get("provider_ids", {})
-                        imdb_id = _provider_id(cached_pids, "imdb")
-                        tmdb_id = _provider_id(cached_pids, "tmdb")
                 item_key = f"emby:{emby_id}" if emby_id else f"imdb:{imdb_id}"
 
                 candidates.append({

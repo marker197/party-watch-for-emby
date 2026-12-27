@@ -41,7 +41,10 @@ async def sync_ratings_between_providers(
     Directions:
       - mdblist_to_simkl: push MDBList ratings → Simkl
       - simkl_to_mdblist: push Simkl ratings → MDBList
-      - bidirectional: merge both (MDBList wins on conflicts)
+      - bidirectional: merge both
+
+    Priority: a rating given in the app, then Simkl, then MDBList. MDBList
+    ratings only fill items Simkl has not rated.
     """
     require_user_ownership(current_user.id, user_id, "rating_sync")
     user = (await db.execute(
@@ -53,6 +56,9 @@ async def sync_ratings_between_providers(
     # Build clients
     from app.utils.mdblist_client import MDBListClient
     from app.utils.secure_redis import secure_get
+    from app.utils.app_ratings import (
+        RatingIndex, load_app_ratings, provider_ids, simkl_rating_index,
+    )
     mdb_key = await secure_get("mdblist_api_key")
     mdb = MDBListClient(api_key=mdb_key) if mdb_key else None
 
@@ -71,99 +77,85 @@ async def sync_ratings_between_providers(
         result = {"synced_to_simkl": 0, "synced_to_mdblist": 0,
                   "skipped_existing": 0, "errors": 0}
 
-        # ── Fetch ratings from both ──
+        # ── Fetch ratings from all three ──
+        app_ratings = await load_app_ratings(db, user_id)
         mdb_ratings: dict = {}
         simkl_ratings: list[dict] = []
+        simkl_ok = False
 
         if mdb:
             try:
-                mdb_ratings = await mdb.get_ratings()
+                mdb_ratings = await mdb.get_all_ratings()
             except Exception as e:
                 log.warning("rating_sync.mdblist_fetch_failed", **{"error": str(e)[:120]})
+                result["errors"] += 1
 
         if simkl:
             try:
-                simkl_ratings = await simkl.get_user_ratings("all")
+                simkl_ratings = await simkl.get_user_ratings("all", raise_errors=True)
+                simkl_ok = True
             except Exception as e:
                 log.warning("rating_sync.simkl_fetch_failed", **{"error": str(e)[:120]})
+                result["errors"] += 1
 
-        # ── Build lookup maps: imdb_id → {rating, item_data} ──
-        mdb_by_imdb: dict[str, dict] = {}
-        for kind in ("movies", "shows"):
-            for item in (mdb_ratings.get(kind, []) if isinstance(mdb_ratings, dict) else []):
-                r_val = item.get("rating")
-                iid = (item.get("ids") or {}).get("imdb", "")
-                if r_val is not None and iid:
-                    mdb_by_imdb[iid] = {
-                        "rating": int(round(float(r_val))),
-                        "item_type": "movie" if kind == "movies" else "show",
-                        "ids": item.get("ids", {}),
-                        "title": item.get("title", ""),
-                    }
+        mdb_index = RatingIndex()
+        for kind, item_type in (("movies", "movie"), ("shows", "show")):
+            for item in mdb_ratings.get(kind, []):
+                inner = item.get("movie") or item.get("show") or item
+                ids = inner.get("ids") or {}
+                if item.get("rating") is not None:
+                    mdb_index.add(item_type, ids.get("imdb"), ids.get("tmdb"),
+                                  int(round(float(item["rating"]))))
+        simkl_index = simkl_rating_index(simkl_ratings)
 
-        simkl_by_imdb: dict[str, dict] = {}
-        for entry in simkl_ratings:
-            item_obj = entry.get("movie") or entry.get("show") or entry
-            iid = (item_obj.get("ids") or {}).get("imdb", "")
-            r_val = entry.get("rating")
-            if r_val is not None and iid:
-                simkl_by_imdb[iid] = {
-                    "rating": int(r_val),
-                    "item_type": "movie" if "movie" in entry else "show",
-                    "ids": item_obj.get("ids", {}),
-                    "title": item_obj.get("title", ""),
-                }
+        def _differs(other: RatingIndex, entry: dict) -> bool:
+            theirs = other.rating(entry["item_type"], entry["imdb_id"], entry["tmdb_id"])
+            return theirs is None or int(round(float(theirs))) != int(round(float(entry["rating"])))
 
-        # ── MDBList → Simkl ──
-        if direction in ("mdblist_to_simkl", "bidirectional") and simkl and mdb_by_imdb:
-            to_push: list[dict] = []
-            for imdb_id, mdb_item in mdb_by_imdb.items():
-                existing = simkl_by_imdb.get(imdb_id)
-                if existing and existing["rating"] == mdb_item["rating"]:
+        # ── → Simkl ──
+        # Only when Simkl could be read, otherwise MDBList would overwrite it
+        if direction in ("mdblist_to_simkl", "bidirectional") and simkl and simkl_ok:
+            wanted: list[dict] = []
+            for mine in app_ratings.entries():
+                if _differs(simkl_index, mine):
+                    wanted.append(mine)
+                else:
+                    result["skipped_existing"] += 1
+            for theirs in mdb_index.entries():
+                key = (theirs["item_type"], theirs["imdb_id"], theirs["tmdb_id"])
+                if app_ratings.get(*key):
+                    continue  # handled above
+                if simkl_index.get(*key):
                     result["skipped_existing"] += 1
                     continue
-                # Build Simkl-format rating payload
-                ids = {"imdb": imdb_id}
-                if mdb_item["ids"].get("tmdb"):
-                    ids["tmdb"] = int(mdb_item["ids"]["tmdb"])
-                entry_obj = {
-                    "rating": mdb_item["rating"],
-                    "ids": ids,
-                }
-                if mdb_item["item_type"] == "movie":
-                    to_push.append({"movie": entry_obj})
-                else:
-                    to_push.append({"show": entry_obj})
+                wanted.append(theirs)
 
-            if to_push:
-                # Batch in chunks of 100
-                for i in range(0, len(to_push), 100):
-                    chunk = to_push[i:i + 100]
-                    try:
-                        await simkl.add_ratings(chunk)
-                        result["synced_to_simkl"] += len(chunk)
-                    except Exception as e:
-                        log.warning("rating_sync.simkl_push_error", **{"error": str(e)[:120],
-                                              "chunk_size": len(chunk)})
-                        result["errors"] += len(chunk)
+            to_push = [{"ids": provider_ids(e), "rating": int(round(float(e["rating"]))),
+                        "_type": e["item_type"]} for e in wanted]
+            # Batch in chunks of 100
+            for i in range(0, len(to_push), 100):
+                chunk = to_push[i:i + 100]
+                try:
+                    await simkl.add_ratings(chunk)
+                    result["synced_to_simkl"] += len(chunk)
+                except Exception as e:
+                    log.warning("rating_sync.simkl_push_error", **{"error": str(e)[:120],
+                                          "chunk_size": len(chunk)})
+                    result["errors"] += len(chunk)
 
-        # ── Simkl → MDBList ──
-        if direction in ("simkl_to_mdblist", "bidirectional") and mdb and simkl_by_imdb:
+        # ── → MDBList ──
+        if direction in ("simkl_to_mdblist", "bidirectional") and mdb:
+            wanted = list(app_ratings.entries())
+            wanted += [e for e in simkl_index.entries()
+                       if not app_ratings.get(e["item_type"], e["imdb_id"], e["tmdb_id"])]
             movies_to_push: list[dict] = []
             shows_to_push: list[dict] = []
-            for imdb_id, simkl_item in simkl_by_imdb.items():
-                existing = mdb_by_imdb.get(imdb_id)
-                if existing and existing["rating"] == simkl_item["rating"]:
+            for entry in wanted:
+                if not _differs(mdb_index, entry):
                     result["skipped_existing"] += 1
                     continue
-                entry_obj = {
-                    "ids": {"imdb": imdb_id},
-                    "rating": simkl_item["rating"],
-                }
-                if simkl_item["item_type"] == "movie":
-                    movies_to_push.append(entry_obj)
-                else:
-                    shows_to_push.append(entry_obj)
+                obj = {"ids": provider_ids(entry), "rating": int(round(float(entry["rating"])))}
+                (movies_to_push if entry["item_type"] == "movie" else shows_to_push).append(obj)
 
             if movies_to_push or shows_to_push:
                 try:
@@ -215,10 +207,11 @@ async def get_rating_sync_status(
         mdb_count = 0
         simkl_count = 0
         overlap = 0
+        mdb_ratings: dict = {}
 
         if mdb:
             try:
-                mdb_ratings = await mdb.get_ratings()
+                mdb_ratings = await mdb.get_all_ratings()
                 for kind in ("movies", "shows"):
                     mdb_count += len(mdb_ratings.get(kind, [])
                                      if isinstance(mdb_ratings, dict) else [])
@@ -239,7 +232,7 @@ async def get_rating_sync_status(
                 if isinstance(mdb_ratings, dict):
                     for kind in ("movies", "shows"):
                         for item in mdb_ratings.get(kind, []):
-                            iid = (item.get("ids") or {}).get("imdb", "")
+                            iid = ((item.get("movie") or item.get("show") or item).get("ids") or {}).get("imdb", "")
                             if iid in simkl_imdb:
                                 overlap += 1
             except Exception:

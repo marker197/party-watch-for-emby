@@ -89,7 +89,7 @@ class LibraryHealthService:
 
             # ── 3. Missing sequels for highly rated movies ─────────────
             report["missing_sequels"] = await self._scan_missing_sequels(
-                simkl,
+                simkl, user_id=user.id,
             )
 
             # ── Summary ────────────────────────────────────────────────
@@ -378,8 +378,41 @@ class LibraryHealthService:
 
     # ── Scan: missing sequels ───────────────────────────────────────────
 
+    async def _apply_app_ratings(
+        self, high_rated: list[dict], user_id: int, min_rating: int,
+    ) -> list[dict]:
+        """Ratings given in the app override Simkl and MDBList."""
+        from app.utils.app_ratings import load_app_ratings
+        from app.utils.database import async_session
+
+        async with async_session() as db:
+            app_ratings = await load_app_ratings(db, user_id)
+
+        merged: list[dict] = []
+        used: list[dict] = []
+        for item in high_rated:
+            mine = app_ratings.get(item["item_type"], item["imdb_id"], item["tmdb_id"])
+            if mine:
+                used.append(mine)
+                if mine["rating"] < min_rating:
+                    continue
+                item = {**item, "rating": mine["rating"]}
+            merged.append(item)
+
+        # Rated highly in the app but not by either provider
+        for mine in app_ratings.entries():
+            if mine in used or mine["rating"] < min_rating:
+                continue
+            merged.append({
+                "title": mine["title"], "rating": mine["rating"], "simkl_id": "",
+                "imdb_id": mine["imdb_id"], "tmdb_id": mine["tmdb_id"],
+                "tvdb_id": "", "item_type": mine["item_type"],
+            })
+        return merged
+
     async def _scan_missing_sequels(
         self, simkl: SimklClient, min_rating: int = 7, max_lookups: int = 30,
+        user_id: int | None = None,
     ) -> list[dict]:
         """For movies AND shows you rated highly, check if Simkl's similar
         items are in your library.  Uses both Simkl and MDBList ratings."""
@@ -392,9 +425,13 @@ class LibraryHealthService:
         # which Simkl detail/related endpoint to call later.
         high_rated: list[dict] = []  # [{title, rating, simkl_id, imdb_id, item_type}, ...]
 
+        from app.utils.app_ratings import simkl_rating_index
+        simkl_all: list[dict] = []  # every Simkl rating, low ones included
+
         # Simkl ratings — movies
         try:
             simkl_ratings = await simkl.get_user_ratings(kind="movies")
+            simkl_all += simkl_ratings
             for entry in simkl_ratings:
                 r_val = entry.get("rating") or 0
                 if r_val < min_rating:
@@ -416,6 +453,7 @@ class LibraryHealthService:
         # Simkl ratings — shows
         try:
             simkl_show_ratings = await simkl.get_user_ratings(kind="shows")
+            simkl_all += simkl_show_ratings
             for entry in simkl_show_ratings:
                 r_val = entry.get("rating") or 0
                 if r_val < min_rating:
@@ -439,9 +477,10 @@ class LibraryHealthService:
             mdb = await self._get_mdblist_client()
             if mdb:
                 try:
-                    mdb_ratings = await mdb.get_ratings()
+                    mdb_ratings = await mdb.get_all_ratings()
                     if isinstance(mdb_ratings, dict):
                         seen_imdb: set[str] = {h["imdb_id"] for h in high_rated if h["imdb_id"]}
+                        on_simkl = simkl_rating_index(simkl_all)
                         for mdb_kind, mdb_type in [("movies", "movie"), ("shows", "show")]:
                             for item in mdb_ratings.get(mdb_kind, []):
                                 r_val = item.get("rating") or 0
@@ -452,6 +491,8 @@ class LibraryHealthService:
                                 imdb = ids.get("imdb", "")
                                 if imdb and imdb in seen_imdb:
                                     continue
+                                if on_simkl.get(mdb_type, imdb, ids.get("tmdb")):
+                                    continue  # Simkl's score wins over MDBList's
                                 high_rated.append({
                                     "title": inner.get("title", ""),
                                     "rating": r_val,
@@ -465,8 +506,11 @@ class LibraryHealthService:
                                     seen_imdb.add(imdb)
                 finally:
                     await mdb.close()
-        except Exception:
-            pass
+        except Exception as e:
+            log.warning("library_health.mdblist_ratings_failed", error=str(e)[:120])
+
+        if user_id is not None:
+            high_rated = await self._apply_app_ratings(high_rated, user_id, min_rating)
 
         if not high_rated:
             log.info("library_health.no_high_rated", min_rating=min_rating)

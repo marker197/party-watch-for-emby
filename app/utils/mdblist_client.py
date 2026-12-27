@@ -494,6 +494,29 @@ class MDBListClient:
             params["since"] = since
         return await self._get("/sync/watched", params)
 
+    async def get_all_watched(self, page_size: int = 1000) -> dict:
+        """All watched history, following MDBList's cursor or offset paging."""
+        merged: dict = {}
+        params: dict = {"limit": page_size}
+        while True:
+            page = await self._get("/sync/watched", params)
+            if not isinstance(page, dict):
+                break
+            count = 0
+            for key in ("movies", "shows", "seasons", "episodes"):
+                rows = page.get(key) or []
+                merged.setdefault(key, []).extend(rows)
+                count += len(rows)
+            info = page.get("pagination") or {}
+            cursor = info.get("next_cursor") or page.get("next_cursor")
+            if cursor and cursor != params.get("cursor"):
+                params = {"limit": page_size, "cursor": cursor}
+            elif info.get("has_more") and count and not cursor:
+                params = {"limit": page_size, "offset": params.get("offset", 0) + count}
+            else:
+                break
+        return merged
+
     async def add_to_watched(
         self,
         movies: list[dict] | None = None,
@@ -552,10 +575,8 @@ class MDBListClient:
             params: dict = {"limit": page_size, "offset": offset}
             if since:
                 params["since"] = since
-            try:
-                page = await self._get("/sync/ratings", params)
-            except Exception:
-                break
+            # Let failures raise: a partial list must not pass as complete
+            page = await self._get("/sync/ratings", params)
 
             if not isinstance(page, dict):
                 break

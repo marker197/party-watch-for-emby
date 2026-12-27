@@ -1025,7 +1025,7 @@ async def get_history_recommendations(
     and MDBList/Simkl ratings.
 
     Approach:
-      1. Fetch user's rated items (MDBList primary, Simkl supplement)
+      1. Fetch user's rated items (app rating, then Simkl, then MDBList)
       2. Identify top-rated genres (weighted by rating)
       3. Find unwatched items in Emby library matching those genres
       4. Score by genre overlap × community rating
@@ -1035,6 +1035,7 @@ async def get_history_recommendations(
     from app.utils.mdblist_client import MDBListClient
     from app.utils.secure_redis import secure_get
     from app.utils.emby_client import EmbyClient
+    from app.utils.app_ratings import load_app_ratings
     from collections import Counter
 
     user = (await db.execute(
@@ -1055,29 +1056,35 @@ async def get_history_recommendations(
     genre_counts: Counter = Counter()  # genre → count
     rated_imdb: set[str] = set()       # already rated/watched items
 
-    # MDBList ratings (primary — has a rating for every watched item)
+    # Priority: rating given in the app, then Simkl, then MDBList.
+    # Lowest priority is loaded first so each later source overwrites it.
+    scored: dict[str, tuple[float, list[str]]] = {}  # imdb → (rating, genres)
+
+    def _score(iid: str, rating, genres) -> None:
+        if not rating or not iid:
+            return
+        genres = [g.lower() for g in (genres or []) if isinstance(g, str)]
+        if not genres and iid in scored:
+            genres = scored[iid][1]
+        scored[iid] = (float(rating), genres)
+
+    # MDBList ratings (fills anything the other two have not rated)
     mdb_key = await secure_get("mdblist_api_key")
     if mdb_key:
         mdb = MDBListClient(api_key=mdb_key)
         try:
-            mdb_ratings = await mdb.get_ratings()
+            mdb_ratings = await mdb.get_all_ratings()
             for kind in ("movies", "shows"):
-                for item in (mdb_ratings.get(kind, [])
-                             if isinstance(mdb_ratings, dict) else []):
-                    rating = item.get("rating")
-                    iid = (item.get("ids") or {}).get("imdb", "")
-                    genres = [g.lower() for g in item.get("genres", [])]
-                    if rating and iid:
-                        rated_imdb.add(iid)
-                        for g in genres:
-                            genre_scores[g] += float(rating)
-                            genre_counts[g] += 1
-        except Exception:
-            pass
+                for item in mdb_ratings.get(kind, []):
+                    inner = item.get("movie") or item.get("show") or item
+                    _score((inner.get("ids") or {}).get("imdb", ""),
+                           item.get("rating"), inner.get("genres"))
+        except Exception as e:
+            log.warning("history_recs.mdblist_failed", error=str(e)[:120])
         finally:
             await mdb.close()
 
-    # Simkl ratings (supplement — may have items MDBList doesn't)
+    # Simkl ratings
     if user.simkl_access_token:
         simkl = SimklClient(
             access_token=user.simkl_access_token,
@@ -1088,18 +1095,24 @@ async def get_history_recommendations(
             sr = await simkl.get_user_ratings("all")
             for entry in sr:
                 item_obj = entry.get("movie") or entry.get("show") or entry
-                iid = (item_obj.get("ids") or {}).get("imdb", "")
-                rating = entry.get("rating")
-                genres = [g.lower() for g in item_obj.get("genres", [])]
-                if rating and iid and iid not in rated_imdb:
-                    rated_imdb.add(iid)
-                    for g in genres:
-                        genre_scores[g] += float(rating)
-                        genre_counts[g] += 1
-        except Exception:
-            pass
+                _score((item_obj.get("ids") or {}).get("imdb", ""),
+                       entry.get("rating"), item_obj.get("genres"))
+        except Exception as e:
+            log.warning("history_recs.simkl_failed", error=str(e)[:120])
         finally:
             await simkl.close()
+
+    # Ratings given in the app
+    for mine in (await load_app_ratings(db, user_id)).entries():
+        iid = mine["imdb_id"]
+        genres = mine["genres"]
+        _score(iid, mine["rating"], genres)
+
+    for iid, (rating, genres) in scored.items():
+        rated_imdb.add(iid)
+        for g in genres:
+            genre_scores[g] += rating
+            genre_counts[g] += 1
 
     if not genre_scores:
         return {"items": [], "top_genres": [], "rated_count": len(rated_imdb)}

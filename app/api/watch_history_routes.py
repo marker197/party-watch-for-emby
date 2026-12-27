@@ -1828,74 +1828,7 @@ async def backfill_watch_history(
                 log.warning("backfill.simkl_failed", error=str(e)[:200])
                 await db.rollback()
 
-        # ── 2. MDBList (last watched date + plays count) ──────────────
-        # Re-load existing keys (Simkl may have added new ones)
-        existing_rows = (await db.execute(
-            select(WatchHistory.item_type, WatchHistory.title, WatchHistory.watched_at)
-            .where(WatchHistory.user_id == user_id)
-        )).all()
-        existing_keys = {(r.item_type, r.title or "", r.watched_at) for r in existing_rows}
-
-        try:
-            r = await get_redis()
-            raw_key = await secure_get("mdblist_api_key")
-            if raw_key:
-                from app.utils.mdblist_client import MDBListClient
-                key = raw_key if isinstance(raw_key, str) else raw_key.decode()
-                mdb = MDBListClient(api_key=key)
-                try:
-                    watched_data = await mdb.get_watched()
-                    batch = []
-                    for kind, wh_type in (("movies", "movie"), ("shows", "show")):
-                        for entry in watched_data.get(kind, []):
-                            watched_at = entry.get("watched_at") or entry.get("last_watched_at", "")
-                            if not watched_at:
-                                continue
-                            try:
-                                dt = datetime.fromisoformat(watched_at.replace("Z", "+00:00"))
-                                dt_naive = dt.replace(tzinfo=None)
-                            except (ValueError, TypeError):
-                                continue
-
-                            title = entry.get("title", "")
-                            it = wh_type if wh_type == "movie" else "episode"
-                            k = (it, title, dt_naive)
-                            if k in existing_keys:
-                                skipped["mdblist"] += 1
-                                continue
-                            existing_keys.add(k)
-
-                            ids = entry.get("ids", {})
-                            batch.append(WatchHistory(
-                                user_id=user_db_id,
-                                item_type=it,
-                                title=title,
-                                imdb_id=ids.get("imdb") or None,
-                                tmdb_id=str(ids.get("tmdb")) if ids.get("tmdb") else None,
-                                simkl_id=str(ids.get("simkl")) if ids.get("simkl") else None,
-                                tvdb_id=str(ids.get("tvdb")) if ids.get("tvdb") else None,
-                                watched_at=dt_naive,
-                                source="backfill_mdblist",
-                            ))
-                    if batch:
-                        mdb_added = 0
-                        for item in batch:
-                            try:
-                                db.add(item)
-                                await db.flush()
-                                mdb_added += 1
-                            except Exception:
-                                await db.rollback()
-                        if mdb_added:
-                            await db.commit()
-                        added["mdblist"] = mdb_added
-                finally:
-                    await mdb.close()
-        except Exception as e:
-            log.warning("backfill.mdblist_failed", error=str(e)[:200])
-            await db.rollback()
-
-        # ── 3. Emby (LastPlayedDate only, one date per item) ──────────
+        # ── 2. Emby (LastPlayedDate only, one date per item) ──────────
         if user_emby_user_id:
             try:
                 emby = EmbyClient()
@@ -1969,6 +1902,73 @@ async def backfill_watch_history(
             except Exception as e:
                 log.warning("backfill.emby_failed", error=str(e)[:200])
                 await db.rollback()
+
+        # ── 3. MDBList (films only, and only to fill gaps) ───────────
+        # MDBList's date is often the day it was synced, so it runs last and
+        # never adds a second entry for a film already in history. TV episodes
+        # come from Simkl and Emby: MDBList lists shows without episodes.
+        try:
+            raw_key = await secure_get("mdblist_api_key")
+            if raw_key:
+                from app.utils.mdblist_client import MDBListClient
+                key = raw_key if isinstance(raw_key, str) else raw_key.decode()
+                mdb = MDBListClient(api_key=key)
+                try:
+                    have = (await db.execute(
+                        select(WatchHistory.imdb_id, WatchHistory.tmdb_id, WatchHistory.title)
+                        .where(WatchHistory.user_id == user_db_id,
+                               WatchHistory.item_type == "movie")
+                    )).all()
+                    have_imdb = {r.imdb_id for r in have if r.imdb_id}
+                    have_tmdb = {str(r.tmdb_id) for r in have if r.tmdb_id}
+                    have_untagged = {(r.title or "").lower() for r in have
+                                     if not r.imdb_id and not r.tmdb_id}
+
+                    watched_data = await mdb.get_watched()
+                    batch = []
+                    for entry in watched_data.get("movies", []):
+                        movie = entry.get("movie") or entry
+                        title = movie.get("title", "")
+                        watched_at = entry.get("watched_at") or entry.get("last_watched_at") or ""
+                        if not title or not watched_at:
+                            continue
+                        try:
+                            dt = datetime.fromisoformat(watched_at.replace("Z", "+00:00"))
+                        except (ValueError, TypeError):
+                            continue
+
+                        ids = movie.get("ids") or {}
+                        imdb = ids.get("imdb") or None
+                        tmdb = str(ids["tmdb"]) if ids.get("tmdb") else None
+                        if (imdb in have_imdb or tmdb in have_tmdb
+                                or title.lower() in have_untagged):
+                            skipped["mdblist"] += 1
+                            continue
+                        if imdb:
+                            have_imdb.add(imdb)
+                        if tmdb:
+                            have_tmdb.add(tmdb)
+
+                        batch.append(WatchHistory(
+                            user_id=user_db_id,
+                            item_type="movie",
+                            title=title,
+                            imdb_id=imdb,
+                            tmdb_id=tmdb,
+                            simkl_id=str(ids.get("simkl")) if ids.get("simkl") else None,
+                            tvdb_id=str(ids.get("tvdb")) if ids.get("tvdb") else None,
+                            watched_at=dt.replace(tzinfo=None),
+                            source="backfill_mdblist",
+                        ))
+                    if batch:
+                        db.add_all(batch)
+                        await db.commit()
+                        added["mdblist"] = len(batch)
+                finally:
+                    await mdb.close()
+        except Exception as e:
+            log.warning("backfill.mdblist_failed", error=str(e)[:200])
+            await db.rollback()
 
     total_added = sum(added.values())
     total_skipped = sum(skipped.values())

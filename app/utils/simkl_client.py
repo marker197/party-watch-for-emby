@@ -451,7 +451,8 @@ class SimklClient:
     # Ratings
     # ------------------------------------------------------------------
 
-    async def get_user_ratings(self, kind: str = "all") -> list[dict]:
+    async def get_user_ratings(self, kind: str = "all",
+                               raise_errors: bool = False) -> list[dict]:
         """Fetch user's rated items with extended metadata (genres, runtime).
         kind: 'movies', 'shows', 'anime', or 'all'.
         Calls GET /sync/ratings/{type} — rating value is in each item."""
@@ -507,6 +508,8 @@ class SimklClient:
             except Exception as e:
                 log.warning("simkl.ratings_fetch_failed",
                             type=item_type, error=str(e)[:120])
+                if raise_errors:
+                    raise
         return results
 
     # ------------------------------------------------------------------
