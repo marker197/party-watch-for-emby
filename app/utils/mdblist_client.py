@@ -488,16 +488,20 @@ class MDBListClient:
     # ═══════════════════════════════════════════════════════════════════════
 
     async def get_watched(self, since: str | None = None) -> dict:
-        """Retrieve watched history. Returns {"movies": [...], "shows": [...]}."""
-        params = {}
-        if since:
-            params["since"] = since
-        return await self._get("/sync/watched", params)
+        """Retrieve watched history. Returns {"movies": [...], "shows": [...]}.
 
-    async def get_all_watched(self, page_size: int = 1000) -> dict:
+        Every page: MDBList only returns a slice of the history per request.
+        """
+        return await self.get_all_watched(since=since)
+
+    async def get_all_watched(self, page_size: int = 1000,
+                              since: str | None = None) -> dict:
         """All watched history, following MDBList's cursor or offset paging."""
         merged: dict = {}
-        params: dict = {"limit": page_size}
+        base: dict = {"limit": page_size}
+        if since:
+            base["since"] = since
+        params = dict(base)
         while True:
             page = await self._get("/sync/watched", params)
             if not isinstance(page, dict):
@@ -510,9 +514,9 @@ class MDBListClient:
             info = page.get("pagination") or {}
             cursor = info.get("next_cursor") or page.get("next_cursor")
             if cursor and cursor != params.get("cursor"):
-                params = {"limit": page_size, "cursor": cursor}
+                params = {**base, "cursor": cursor}
             elif info.get("has_more") and count and not cursor:
-                params = {"limit": page_size, "offset": params.get("offset", 0) + count}
+                params = {**base, "offset": params.get("offset", 0) + count}
             else:
                 break
         return merged

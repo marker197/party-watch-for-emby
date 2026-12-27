@@ -495,9 +495,24 @@ class ScrobbleAuditService:
                                 val = ep_ids.get(key)
                                 if val:
                                     simkl_ep_ids.add(f"{key}:{val}")
+                # MDBList also lists watched episodes as separate rows
+                for row in mdb_watched.get("episodes", []):
+                    ep = row.get("episode") if isinstance(row.get("episode"), dict) else row
+                    show_ids = (row.get("show") or ep.get("show") or {}).get("ids") or {}
+                    s_num = ep.get("season", row.get("season"))
+                    e_num = ep.get("number", ep.get("episode"))
+                    if isinstance(s_num, int) and isinstance(e_num, int):
+                        for key in ("imdb", "tvdb", "tmdb", "simkl"):
+                            if show_ids.get(key):
+                                simkl_watched_eps.add(f"{key}:{show_ids[key]}:S{s_num}E{e_num}")
+                    ep_ids = ep.get("ids") or {}
+                    for key in ("imdb", "tmdb", "tvdb"):
+                        if ep_ids.get(key) and ep is not row:
+                            simkl_ep_ids.add(f"{key}:{ep_ids[key]}")
                 log.info("scrobble_audit.mdblist_watched_merged",
                          movies=len(mdb_watched.get("movies", [])),
-                         shows=len(mdb_watched.get("shows", [])))
+                         shows=len(mdb_watched.get("shows", [])),
+                         episodes=len(mdb_watched.get("episodes", [])))
             except Exception as e:
                 log.warning("scrobble_audit.mdblist_watched_failed", error=str(e)[:120])
 

@@ -28,7 +28,7 @@ import pandas as pd
 import structlog
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import GradientBoostingRegressor
-from sklearn.model_selection import cross_val_score
+from sklearn.model_selection import KFold, cross_val_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import MultiLabelBinarizer, StandardScaler, OneHotEncoder
 from sqlalchemy import select, delete
@@ -200,12 +200,14 @@ class MLPredictorService:
             X, y, feature_names = self._featurize(df)
 
             # 5. Train model
-            pipeline = self._create_pipeline(feature_names)
+            pipeline = self._create_pipeline(feature_names, len(y))
             pipeline.fit(X, y)
 
             # 6. Cross-validate (metrics can be NaN with very few samples —
             # sanitize to None so DB values and JSON responses stay valid)
-            cv_folds = min(5, len(y))
+            # Shuffled: ratings arrive grouped (films, shows, then MDBList),
+            # so unshuffled folds test the model on a different mix.
+            cv_folds = KFold(n_splits=min(5, len(y)), shuffle=True, random_state=42)
             scores = cross_val_score(pipeline, X, y, cv=cv_folds, scoring="neg_mean_absolute_error")
             mae = -scores.mean()
             r2_scores = cross_val_score(pipeline, X, y, cv=cv_folds, scoring="r2")
@@ -624,13 +626,16 @@ class MLPredictorService:
                  directors=len(self._top_directors), studios=len(self._top_studios))
         return X, y, feature_names
 
-    def _create_pipeline(self, feature_names: list[str]) -> Pipeline:
+    def _create_pipeline(self, feature_names: list[str], n_samples: int) -> Pipeline:
         return Pipeline([
             ("scaler", StandardScaler()),
             ("model", GradientBoostingRegressor(
-                n_estimators=200,
-                max_depth=4,
-                learning_rate=0.1,
+                # Shallow and slow: a few hundred ratings are easy to
+                # memorise, which scores worse than guessing the average
+                n_estimators=150,
+                max_depth=2,
+                learning_rate=0.03,
+                min_samples_leaf=min(10, max(1, n_samples // 10)),
                 subsample=0.8,
                 random_state=42,
             )),
